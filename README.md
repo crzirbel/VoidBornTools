@@ -3,7 +3,7 @@
 A character sheet, dice roller, and Arbitrator resolution-table tool for the **Void Born**
 (Departmento Colonia) tabletop RPG, built as an [Owlbear Rodeo](https://www.owlbear.rodeo/) extension.
 
-Current version: **v1.1.2**
+Current version: **v1.2**
 
 ## Patch changelog (v1.0.1 - v1.1.2)
 
@@ -88,7 +88,7 @@ feature-level milestones only) but are recorded here for reference:
   Damage, Hallucinations, Perils of the Warp, and Corruption, a Charge move
   calculator (MOV + d10/2), the Luck & Chaos token pool (8 shared tokens that
   persist indefinitely, with Burn and Grant), and a simple Dice Roller
-  (d4/d6/d8/d10/d12/d20/d100 pool, roll, reset). Anyone (player or Arbitrator)
+  (d2/d4/d6/d8/d10/d12/d20/d100 pool, roll, reset). Anyone (player or Arbitrator)
   can roll.
 - **Log tab** — a shared, live-updating roll log visible to everyone in the room,
   capped at the most recent 30 rolls.
@@ -111,6 +111,16 @@ feature-level milestones only) but are recorded here for reference:
 - **Standalone sheet editor** (`/editor.html`) — an offline page (not connected
   to Owlbear Rodeo) for loading, editing, and re-saving a player's exported
   JSON sheet outside a live session.
+- **Rules & Store pages** (`/rules`, `/store` on void-born.com) — plain web
+  pages, outside Owlbear, transcribed verbatim from the rulebook (pages 12-19).
+  Rules: attributes, actions, combat, weapon traits, every roll table in full,
+  the Lesser Daemon and Daemonhost, and Corruption, with a contents sidebar,
+  search, section links and local Roll buttons. The PDF's Luck Coins box is
+  replaced by the Luck & Chaos token rules. Store: every Buy Gear table and the
+  Cold Market, sortable, searchable and filterable by max gold, with weapon
+  traits linking to their rules. Opened from the Rules button in the popover
+  header or the About tab. Public but unlisted: `noindex` via a meta tag and an
+  `X-Robots-Tag` header in `public/_headers`.
 - **Feedback button** — submits a bug report or suggestion straight to this
   repo's GitHub Issues via a Cloudflare Worker API route (`/api/*`), with a
   honeypot spam guard.
@@ -202,11 +212,14 @@ public/
   icon.svg              # Action bar icon
   icons/                 # Luck/Chaos token artwork (Aquila, Chaos Star)
   fonts/                  # Self-hosted Special Elite (Apache 2.0) with its license
-  _headers               # CORS headers for cross-origin manifest fetch
+  _headers               # CORS headers for cross-origin manifest fetch;
+                         # noindex for /rules and /store
 wrangler.jsonc          # Cloudflare Workers static assets config
 index.html              # Popover entry point (loaded in the OBR iframe)
 editor.html             # Standalone offline sheet editor entry point
 feedback.html           # Standalone feedback form entry point
+rules.html              # /rules reference page entry point
+store.html              # /store reference page entry point
 src/
   main.ts                # App bootstrap, tab routing, OBR <-> popout bridge
   editor.ts               # Standalone offline sheet editor
@@ -222,10 +235,14 @@ src/
   export.ts                     # JPEG sheet export (html2canvas)
   jsonio.ts                      # JSON sheet export/import
   data/
+    store.ts                # Buy Gear tables (rulebook pp. 12-15), verbatim; the
+                             # single source for item stats and prices
+    rules.ts                 # Rules text (pp. 16-19), verbatim
     tables.ts               # Critical Hit/Fail, Injury, Vehicle Damage,
                              # Hallucinations, Perils of the Warp, Corruption tables
-    weapons.ts               # Weapon catalog
-    wargear.ts                # Wargear catalog
+                             # (short text for the app, full PDF text for /rules)
+    weapons.ts               # Weapon catalog (derived from store.ts)
+    wargear.ts                # Wargear catalog (derived from store.ts)
     abilities.ts               # Abilities catalog
   ui/
     sheet.ts                    # Sheet tab
@@ -235,6 +252,11 @@ src/
     roster.ts                        # Roster tab (Arbitrator only)
     about.ts                          # About tab (usage guide, changelog, feedback)
     result.ts                          # Roll-result pop-up card
+  site/
+    shared.ts             # Header, inline markup, local table roller for the pages
+    rulesPage.ts           # /rules page
+    storePage.ts            # /store page
+    site.css                 # Page layout (builds on style.css)
   style.css
 ```
 
@@ -245,8 +267,9 @@ src/
   restriction: since sheets moved to shared room metadata, any connected
   client is technically capable of writing any player's sheet key. The app
   itself only ever writes the current player's own key.
-- Wargear modifiers (e.g. armor setting SAV score, scopes adding a HIT bonus)
-  aren't automated yet — deferred for a future session.
 - The Corruption table's roll `10` isn't covered in the source rulebook (it lists
   `00-09` then jumps to `11-13`); it's folded into "Psychic Awakening" in
-  `src/data/tables.ts` — change that if you'd rather it land elsewhere.
+  `src/data/tables.ts` — change that if you'd rather it land elsewhere. The
+  /rules page prints the range as `00-09`, with a footnote.
+- The Injury Table prints Warp Tainted as `55-54`; the data and the /rules page
+  use `54-55`.

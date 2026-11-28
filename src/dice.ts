@@ -105,7 +105,7 @@ export function rollOnTable(table: RollTable): TableRollResult {
   return { roll, name: entry.name, desc: entry.desc };
 }
 
-export type FreeDieSize = 4 | 6 | 8 | 10 | 12 | 20 | 100;
+export type FreeDieSize = 2 | 4 | 6 | 8 | 10 | 12 | 20 | 100;
 
 export interface FreeDieRoll {
   sides: FreeDieSize;

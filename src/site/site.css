@@ -1,0 +1,522 @@
+/* Reference pages (/rules, /store). Builds on style.css (fonts, colours,
+   .btn, .panel); everything here is scoped under #app.site so the extension
+   popover is unaffected. */
+
+#app.site {
+  max-width: 1180px;
+  padding: 0 1rem 3rem;
+  line-height: 1.45;
+}
+
+.site-header {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  padding: 0.6rem 0;
+  background: var(--bg);
+  border-bottom: 3px solid #000000;
+}
+
+.site-brand {
+  font-family: var(--font-heading);
+  font-size: 1.25rem;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: #000000;
+  text-decoration: none;
+}
+
+.site-nav {
+  display: flex;
+  gap: 0.25rem;
+}
+
+.site-nav a {
+  font-family: var(--font-heading);
+  text-transform: uppercase;
+  font-size: 0.85rem;
+  color: var(--text-dim);
+  text-decoration: none;
+  padding: 0.2rem 0.5rem;
+  border-bottom: 3px solid transparent;
+}
+
+.site-nav a:hover,
+.site-nav a.active {
+  color: #000000;
+  border-bottom-color: #000000;
+}
+
+.site-search {
+  margin-left: auto;
+  width: min(260px, 40vw);
+  padding: 0.35rem 0.5rem;
+  font-family: var(--font-body);
+  font-size: 0.9rem;
+  border: 2px solid #000000;
+  border-radius: 0;
+  background: var(--bg-input);
+}
+
+.page-title {
+  margin-top: 1rem;
+  font-size: 1.8rem;
+}
+
+.page-subtitle,
+.page-intro {
+  margin: -0.2rem 0 1rem;
+  color: var(--text-dim);
+}
+
+/* ---- Rules layout: sticky contents + content column ---- */
+
+.site-layout {
+  display: grid;
+  grid-template-columns: 220px minmax(0, 1fr);
+  gap: 2rem;
+  align-items: start;
+}
+
+#app.site {
+  /* --header-h is set from script (see siteHeader); fallbacks for first paint. */
+  --jump-gap: 0.75rem;
+}
+
+.toc {
+  position: sticky;
+  top: var(--header-h, 3.2rem);
+  max-height: calc(100vh - var(--header-h, 3.2rem) - 1rem);
+  overflow-y: auto;
+  padding-top: 1rem;
+  font-size: 0.9rem;
+}
+
+.toc summary {
+  font-family: var(--font-heading);
+  text-transform: uppercase;
+  cursor: pointer;
+  margin-bottom: 0.4rem;
+}
+
+.toc ol {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.toc li a {
+  display: block;
+  padding: 0.15rem 0.4rem;
+  color: var(--text);
+  text-decoration: none;
+  border-left: 3px solid transparent;
+}
+
+.toc li a:hover {
+  border-left-color: #000000;
+  background: var(--bg-input);
+}
+
+.rule-section,
+.store-section,
+.store-group {
+  scroll-margin-top: calc(var(--header-h, 3.2rem) + var(--jump-gap));
+  margin-bottom: 1.75rem;
+}
+
+.store-group {
+  margin-bottom: 0.5rem;
+}
+
+.section-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 1rem;
+  border-bottom: 2px solid #000000;
+  margin-bottom: 0.6rem;
+}
+
+.section-head h2,
+.section-head h3 {
+  margin: 0;
+  font-size: 1.15rem;
+}
+
+.section-head h3 {
+  font-size: 1rem;
+}
+
+.anchor {
+  margin-left: 0.4rem;
+  color: var(--text-dim);
+  text-decoration: none;
+  font-size: 0.8em;
+  opacity: 0;
+}
+
+.section-head:hover .anchor,
+.anchor:focus {
+  opacity: 1;
+}
+
+.page-tag {
+  font-size: 0.75rem;
+  color: var(--text-dim);
+  white-space: nowrap;
+}
+
+.house-note {
+  margin: 0 0 0.6rem;
+  padding: 0.35rem 0.6rem;
+  border-left: 4px solid var(--red-bright);
+  background: var(--bg-input);
+  font-size: 0.85rem;
+}
+
+.rule-section h3 {
+  font-size: 0.9rem;
+  margin: 0.75rem 0 0.35rem;
+}
+
+.rule-section p {
+  margin: 0 0 0.5rem;
+}
+
+.rule-section ul,
+.rule-section ol {
+  margin: 0 0 0.6rem;
+  padding-left: 1.4rem;
+}
+
+/* Term / definition rows, styled like the rulebook's grey-banded tables. */
+.defs {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  margin: 0 0 0.75rem;
+}
+
+.defs dt,
+.defs dd {
+  margin: 0;
+  padding: 0.3rem 0.6rem;
+  border-bottom: 1px solid #d8d8d4;
+}
+
+.defs dt {
+  font-family: var(--font-heading);
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  scroll-margin-top: calc(var(--header-h, 3.2rem) + var(--jump-gap));
+}
+
+.defs dt:target,
+.defs dt:target + dd {
+  background: #fff3c4;
+}
+
+.modifiers {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 1rem;
+  margin-bottom: 0.75rem;
+}
+
+.modifier-table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.modifier-table td {
+  padding: 0.15rem 0.3rem;
+  border-bottom: 1px solid #e4e4e0;
+}
+
+.advance-grid {
+  display: grid;
+  gap: 0.25rem 1rem;
+  max-width: 420px;
+}
+
+.die-note {
+  margin: -0.3rem 0 0.4rem;
+  color: var(--text-dim);
+  font-size: 0.85rem;
+}
+
+/* ---- Tables ---- */
+
+.data-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.9rem;
+}
+
+.data-table th {
+  background: #000000;
+  color: #ffffff;
+  text-align: left;
+  font-weight: normal;
+  padding: 0.25rem 0.5rem;
+  font-family: var(--font-heading);
+  text-transform: uppercase;
+  font-size: 0.75rem;
+  letter-spacing: 0.03em;
+  white-space: nowrap;
+}
+
+.data-table td {
+  padding: 0.25rem 0.5rem;
+  border-bottom: 1px solid #e4e4e0;
+  vertical-align: top;
+}
+
+.data-table tbody tr:nth-child(odd) td {
+  background: #f0f0ee;
+}
+
+.data-table td.range {
+  white-space: nowrap;
+  text-align: center;
+  font-weight: bold;
+  width: 3.5rem;
+}
+
+.data-table th.num,
+.data-table td.num {
+  text-align: center;
+  white-space: nowrap;
+}
+
+.data-table td.name {
+  white-space: nowrap;
+}
+
+.data-table tr.rolled td {
+  background: #fff3c4 !important;
+  outline: 2px solid #000000;
+  outline-offset: -2px;
+}
+
+.table-scroll {
+  overflow-x: auto;
+}
+
+.sort-btn {
+  all: unset;
+  cursor: pointer;
+}
+
+.sort-btn:focus-visible {
+  outline: 2px solid #ffffff;
+}
+
+th[aria-sort="ascending"] .sort-btn::after {
+  content: " \25B2";
+}
+
+th[aria-sort="descending"] .sort-btn::after {
+  content: " \25BC";
+}
+
+.trait-link {
+  color: inherit;
+  text-decoration: underline dotted;
+  text-underline-offset: 2px;
+}
+
+.trait-link:hover {
+  color: var(--red-bright);
+}
+
+.roll-control {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  margin-bottom: 0.4rem;
+}
+
+.roll-result {
+  font-weight: bold;
+}
+
+.footnote {
+  font-size: 0.85rem;
+  color: var(--text-dim);
+  margin: 0.35rem 0 0;
+}
+
+.statblock .data-table {
+  margin-bottom: 0.5rem;
+}
+
+.stat-table th,
+.stat-table td {
+  text-align: center;
+}
+
+/* ---- Store ---- */
+
+/* Store: jumps also clear the sticky category bar (--bar-h is measured by storePage.ts). */
+.store-main {
+  --jump-gap: calc(var(--bar-h, 3rem) + 0.75rem);
+}
+
+.category-bar {
+  position: sticky;
+  top: var(--header-h, 3.2rem);
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.45rem 0;
+  margin-bottom: 1rem;
+  background: var(--bg);
+  border-bottom: 1px solid #d8d8d4;
+}
+
+.category-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem;
+  flex: 1;
+}
+
+.chip {
+  flex: none;
+  padding: 0.2rem 0.55rem;
+  border: 2px solid #000000;
+  color: #000000;
+  text-decoration: none;
+  font-family: var(--font-heading);
+  text-transform: uppercase;
+  font-size: 0.7rem;
+  white-space: nowrap;
+}
+
+.chip:hover {
+  background: #000000;
+  color: #ffffff;
+}
+
+.gold-filter {
+  flex: none;
+  font-size: 0.85rem;
+  white-space: nowrap;
+}
+
+.gold-filter input {
+  width: 5rem;
+  margin-left: 0.25rem;
+  padding: 0.2rem 0.35rem;
+  border: 2px solid #000000;
+  border-radius: 0;
+  font-family: var(--font-body);
+  background: var(--bg-input);
+}
+
+.store-main .store-section {
+  margin-bottom: 1.25rem;
+}
+
+/* ---- Phones ---- */
+
+@media (max-width: 859px) {
+  .site-layout {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+  }
+
+  /* Jumps also clear the sticky Contents bar under the header. */
+  #app.site {
+    --jump-gap: 2.75rem;
+  }
+
+  .store-main {
+    --jump-gap: 0.75rem;
+  }
+
+  .toc {
+    position: sticky;
+    top: var(--header-h, 5rem);
+    z-index: 15;
+    max-height: 70vh;
+    background: var(--bg);
+    padding: 0.4rem 0;
+    border-bottom: 1px solid #d8d8d4;
+  }
+
+  .toc summary {
+    margin: 0;
+  }
+
+  .site-header {
+    flex-wrap: wrap;
+    gap: 0.5rem 1rem;
+  }
+
+  .site-search {
+    width: 100%;
+    margin-left: 0;
+  }
+
+  .category-bar {
+    position: static;
+    flex-wrap: wrap;
+  }
+
+  .category-chips {
+    flex-basis: 100%;
+  }
+
+  .defs {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .defs dt {
+    border-bottom: none;
+    padding-bottom: 0;
+  }
+
+  .anchor {
+    opacity: 1;
+  }
+}
+
+/* ---- Print: plain black on white, no chrome ---- */
+
+@media print {
+  .site-header,
+  .toc,
+  .category-bar,
+  .roll-control,
+  .anchor {
+    display: none !important;
+  }
+
+  .site-layout {
+    display: block;
+  }
+
+  #app.site {
+    max-width: none;
+    padding: 0;
+  }
+
+  .rule-section,
+  .store-section {
+    break-inside: avoid-page;
+  }
+
+  .data-table tr {
+    break-inside: avoid;
+  }
+
+  .trait-link {
+    text-decoration: none;
+  }
+}

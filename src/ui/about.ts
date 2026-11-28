@@ -5,6 +5,14 @@ type ChangelogEntry = {
 
 const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "v1.2",
+    notes: [
+      "Added two reference pages on void-born.com, opened from the new Rules button in the header or from the About tab: Rules (the rulebook's rules, combat steps, weapon traits, every roll table in full, the Lesser Daemon and Daemonhost, and Corruption) and Store (every Buy Gear table with prices, the Cold Market, and Daemon Traits). Both are searchable; the Store can be sorted and filtered by gold, and its weapon traits link to their rules",
+      "Added a d2 (coin flip) to the Dice Roller on the Tables tab",
+      "The weapon and wargear catalogs now come from the same rulebook data as the Store page, which fixed a few catalog entries: the Drakolithe and Psyber-Raven had each other's traits, the Heavy Flamer was missing its STR HIT, the Thrown Weapon's range now reads STR, and the Grenade and Missile Launchers are listed once per firing profile (DMG 3 and DMG 6)",
+    ],
+  },
+  {
     version: "v1.1",
     notes: [
       "Added an Inventory section below Wargear on the Sheet tab (same name/quantity/description structure as Wargear, for plain carried items)",
@@ -111,7 +119,7 @@ export function renderAbout(container: HTMLElement) {
     },
     {
       heading: "Tables",
-      body: "Shared resolution tables (Critical Hit, Critical Fail, Injury, Vehicle Damage, Hallucinations, Perils of the Warp, Corruption), a Charge move calculator, the Luck & Chaos token pool, and a simple Dice Roller (d4-d20, d100) for anything off-sheet. Anyone can roll, and results post to the shared Log.",
+      body: "Shared resolution tables (Critical Hit, Critical Fail, Injury, Vehicle Damage, Hallucinations, Perils of the Warp, Corruption), a Charge move calculator, the Luck & Chaos token pool, and a simple Dice Roller (d2-d20, d100) for anything off-sheet. Anyone can roll, and results post to the shared Log.",
     },
     {
       heading: "Log",
@@ -170,6 +178,33 @@ export function renderAbout(container: HTMLElement) {
   }
 
   container.appendChild(changelogPanel);
+
+  // Reference pages on void-born.com (opened in a new tab).
+  const refPanel = document.createElement("div");
+  refPanel.className = "panel";
+  const refTitle = document.createElement("h2");
+  refTitle.textContent = "Rules & Store";
+  refPanel.appendChild(refTitle);
+  const refHint = document.createElement("div");
+  refHint.className = "empty-state";
+  refHint.style.padding = "0 0 0.5rem";
+  refHint.style.textAlign = "left";
+  refHint.textContent = "The rulebook's rules, tables and Buy Gear lists, searchable, in a new tab.";
+  refPanel.appendChild(refHint);
+  const refRow = document.createElement("div");
+  refRow.className = "dice-action-row";
+  for (const [label, path] of [
+    ["Open Rules", "rules"],
+    ["Open Store", "store"],
+  ] as const) {
+    const btn = document.createElement("button");
+    btn.className = "btn";
+    btn.textContent = label;
+    btn.addEventListener("click", () => window.open(`${location.origin}/${path}`, "_blank"));
+    refRow.appendChild(btn);
+  }
+  refPanel.appendChild(refRow);
+  container.appendChild(refPanel);
 
   const feedbackPanel = document.createElement("div");
   feedbackPanel.className = "panel";

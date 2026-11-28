@@ -350,13 +350,26 @@ function render() {
   h1.appendChild(badge);
   header.appendChild(h1);
 
+  // Header buttons: the rules reference page (opens on void-born.com in a new
+  // tab) and, in the embedded popover, Pop Out.
+  const headerBtns = document.createElement("div");
+  headerBtns.style.display = "flex";
+  headerBtns.style.gap = "0.35rem";
+  const rulesBtn = document.createElement("button");
+  rulesBtn.className = "btn secondary small";
+  rulesBtn.textContent = "Rules";
+  rulesBtn.title = "Open the rules reference in a new tab";
+  rulesBtn.addEventListener("click", () => window.open(`${location.origin}/rules`, "_blank"));
+  headerBtns.appendChild(rulesBtn);
+  header.appendChild(headerBtns);
+
   if (!isPopout) {
     const popoutBtn = document.createElement("button");
     popoutBtn.className = "btn secondary small";
     popoutBtn.textContent = "Pop Out";
     popoutBtn.title = "Open the sheet in its own browser window";
     popoutBtn.addEventListener("click", openPopout);
-    header.appendChild(popoutBtn);
+    headerBtns.appendChild(popoutBtn);
   }
 
   const headerWrap = document.createElement("div");

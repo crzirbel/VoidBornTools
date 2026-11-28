@@ -13,7 +13,8 @@ import { renderTokenPool } from "./tokens";
 import type { TokenPoolProps } from "./tokens";
 import { buildDirectionWheelPanel } from "./directionWheel";
 
-const FREE_DIE_SIZES: FreeDieSize[] = [4, 6, 8, 10, 12, 20, 100];
+// d2 doubles as a coin flip (1-2).
+const FREE_DIE_SIZES: FreeDieSize[] = [2, 4, 6, 8, 10, 12, 20, 100];
 
 function buildDiceRollerPanel(
   playerName: string,
@@ -84,6 +85,7 @@ function buildDiceRollerPanel(
     const btn = document.createElement("button");
     btn.className = "btn secondary";
     btn.textContent = sides === 100 ? "d100" : `d${sides}`;
+    if (sides === 2) btn.title = "d2 (coin flip): rolls 1 or 2";
     btn.addEventListener("click", () => {
       pool.push(sides);
       renderPool();
