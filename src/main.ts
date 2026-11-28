@@ -2,7 +2,7 @@ import OBR from "@owlbear-rodeo/sdk";
 import "./style.css";
 import type { CharacterSheet, RollLogEntry, TokenPool } from "./types";
 import { emptySheet, defaultTokenPool } from "./types";
-import { renderSheet, cancelPendingSave } from "./ui/sheet";
+import { renderSheet, cancelPendingSave, flushPendingSave } from "./ui/sheet";
 import { renderTables } from "./ui/tables";
 import { renderLog } from "./ui/log";
 import { renderRoster } from "./ui/roster";
@@ -39,7 +39,9 @@ let unsubscribeSheetChange: (() => void) | null = null;
 // Set at load if the sheet from Owlbear looks blank AND a non-blank local
 // backup exists - offers the player a one-click recovery instead of quietly
 // accepting what might be data loss. Cleared once restored or dismissed.
-let recoveryBackup: { sheet: CharacterSheet; savedAt: number } | null = null;
+// Tagged with the storage id it was found for, so it can never be restored
+// into a different Arbitrator slot after a switch.
+let recoveryBackup: { storageId: string; sheet: CharacterSheet; savedAt: number } | null = null;
 
 // The Arbitrator role comes from Owlbear's SDK as "GM" - this only maps it
 // to the game's own terminology for display; the underlying role value and
@@ -62,13 +64,17 @@ function sheetStorageId(): string {
   return role === "GM" ? obr.gmSlotStorageId(playerId, gmSlot) : playerId;
 }
 
+// The pop-out is always opened from this same site, so messages in both
+// directions are addressed to (and only accepted from) our own origin rather
+// than "*" - any other page that gets hold of either window can neither read
+// the sheet state nor drive saves, rolls or token actions.
 function postToOpener(message: Record<string, unknown>) {
-  window.opener?.postMessage({ source: MSG_SOURCE, ...message }, "*");
+  window.opener?.postMessage({ source: MSG_SOURCE, ...message }, location.origin);
 }
 
 function postToPopout(message: Record<string, unknown>) {
   if (popoutWindow && !popoutWindow.closed) {
-    popoutWindow.postMessage({ source: MSG_SOURCE, ...message }, "*");
+    popoutWindow.postMessage({ source: MSG_SOURCE, ...message }, location.origin);
   }
 }
 
@@ -82,20 +88,29 @@ async function saveSheet(updated: CharacterSheet) {
     postToOpener({ kind: "save-sheet", sheet: updated });
     return;
   }
+  // Captured before any await: an Arbitrator slot save can still be in
+  // flight after a slot switch, and its result must land on the slot it was
+  // made in - never on whichever slot is showing by the time it finishes.
   const storageId = sheetStorageId();
+  const slot = gmSlot;
+  const stillShowing = () => sheetStorageId() === storageId;
   try {
-    sheet = await obr.saveSheet(storageId, sheet);
-    backupSheetLocally(storageId, sheet);
-    if (role === "GM") gmSlotNames[gmSlot - 1] = sheet.name;
+    const saved = await obr.saveSheet(storageId, updated);
+    // Keep the same object (the sheet tab's inputs hold a reference to it)
+    // and just take the save's timestamp, rather than swapping in a copy.
+    updated.updatedAt = saved.updatedAt;
+    backupSheetLocally(storageId, updated);
+    if (role === "GM") gmSlotNames[slot - 1] = updated.name;
     syncPopout();
   } catch (err) {
     if (err instanceof obr.StaleSheetError) {
       // Arbitrator slot edited from another tab/device more recently than
       // this one - take that copy rather than overwrite it.
+      backupSheetLocally(storageId, err.newer);
+      gmSlotNames[slot - 1] = err.newer.name;
+      if (!stillShowing()) return;
       cancelPendingSave();
       sheet = err.newer;
-      backupSheetLocally(storageId, sheet);
-      gmSlotNames[gmSlot - 1] = sheet.name;
       obr.showNativeNotification("This slot was changed from another window or device - loaded the newer copy.", "WARNING");
       render();
       syncPopout();
@@ -103,7 +118,7 @@ async function saveSheet(updated: CharacterSheet) {
     }
     // The local backup still gets this edit, so it isn't lost even when
     // the real save failed; loadAndReconcileSheet picks it up next load.
-    backupSheetLocally(storageId, sheet);
+    backupSheetLocally(storageId, updated);
     if (role === "GM") {
       console.error("Failed to save Arbitrator slot sheet:", err);
       obr.showNativeNotification(
@@ -240,7 +255,7 @@ function openPopout() {
 
 // ---- Render --------------------------------------------------------------
 
-function buildRecoveryBanner(backup: { sheet: CharacterSheet; savedAt: number }): HTMLElement {
+function buildRecoveryBanner(backup: { storageId: string; sheet: CharacterSheet; savedAt: number }): HTMLElement {
   const banner = document.createElement("div");
   banner.className = "panel";
   banner.style.border = "2px solid var(--red-bright)";
@@ -269,9 +284,13 @@ function buildRecoveryBanner(backup: { sheet: CharacterSheet; savedAt: number })
   restoreBtn.className = "btn";
   restoreBtn.textContent = "Restore Local Backup";
   restoreBtn.addEventListener("click", async () => {
+    recoveryBackup = null;
+    if (backup.storageId !== sheetStorageId()) {
+      render();
+      return;
+    }
     cancelPendingSave();
     const restored = backup.sheet;
-    recoveryBackup = null;
     await saveSheet(restored);
     render();
   });
@@ -347,7 +366,7 @@ function render() {
   headerWrap.style.marginBottom = "0.75rem";
   app.appendChild(headerWrap);
 
-  if (recoveryBackup) {
+  if (recoveryBackup && recoveryBackup.storageId === sheetStorageId()) {
     app.appendChild(buildRecoveryBanner(recoveryBackup));
   }
 
@@ -490,7 +509,7 @@ async function loadAndReconcileSheet(storageId: string, checkLegacy: boolean): P
       // restoring, since we can't prove local is actually correct here the
       // way the timestamp check above can.
       console.log("[VoidBorn/main] Found a non-blank local backup - showing recovery banner.", backup);
-      recoveryBackup = backup;
+      recoveryBackup = { storageId, ...backup };
     } else {
       console.log("[VoidBorn/main] No usable local backup found.");
     }
@@ -552,17 +571,23 @@ async function switchGmSlot(newSlot: number) {
     postToOpener({ kind: "switch-gm-slot", slot: newSlot });
     return;
   }
-  // A debounce timer left over from an edit on the OLD slot must never be
-  // allowed to fire after switching - it would save the old slot's stale
-  // sheet object under the NEW slot's storage key, clobbering whatever was
-  // already there. Same class of bug as the JSON-import race.
-  cancelPendingSave();
+  // An edit typed just before the switch is still waiting on the debounce
+  // timer. Save it now, while the OLD slot is still active (saveSheet reads
+  // the storage id synchronously), so it lands in the slot it was made in.
+  // Letting the timer fire later would write it under the NEW slot's key
+  // instead; cancelling it would lose the edit.
+  flushPendingSave();
   gmSlot = newSlot;
+  recoveryBackup = null;
   obr.saveGmActiveSlot(playerId, gmSlot).catch((err) =>
     console.error("[VoidBorn/main] Failed to save active GM slot (will retry on next switch):", err)
   );
   const storageId = sheetStorageId();
-  sheet = await loadAndReconcileSheet(storageId, false);
+  const loaded = await loadAndReconcileSheet(storageId, false);
+  // Clicking slots quickly can leave an older load finishing after a newer
+  // one - only the load for the slot that's showing now gets applied.
+  if (gmSlot !== newSlot) return;
+  sheet = loaded;
   gmSlotNames[gmSlot - 1] = sheet.name;
   subscribeSheetChange(storageId);
   render();
@@ -639,9 +664,15 @@ async function initEmbedded() {
 
     // Bridge for a popped-out window (see initPopout below).
     window.addEventListener("message", (event) => {
+      if (event.origin !== location.origin) return;
+      // Accept our pop-out, including one opened before this popover was
+      // reloaded (its opener is still this window, so re-adopt it on "hello").
+      const sender = event.source as Window | null;
+      if (!sender || (sender !== popoutWindow && sender.opener !== window)) return;
       const msg = event.data;
       if (!msg || msg.source !== MSG_SOURCE) return;
       if (msg.kind === "hello") {
+        popoutWindow = sender;
         syncPopout();
       } else if (msg.kind === "save-sheet") {
         cancelPendingSave();
@@ -666,6 +697,20 @@ async function initEmbedded() {
   });
 }
 
+/** A sheet's content for change detection, ignoring the per-save timestamp. */
+function sheetContent(s: CharacterSheet | undefined): string {
+  if (!s) return "";
+  const { updatedAt: _updatedAt, ...rest } = s;
+  return JSON.stringify(rest);
+}
+
+/** True while the user has focus in an input, select or textarea on the Sheet tab. */
+function isEditingSheetField(): boolean {
+  if (currentTab !== "sheet") return false;
+  const el = document.activeElement;
+  return !!el && app.contains(el) && el.matches("input, textarea, select");
+}
+
 function initPopout() {
   if (!window.opener) {
     app.innerHTML = `<div class="empty-state" style="padding-top:2rem">This is a pop-out view — open it using the Pop Out button on the Void Born sheet inside Owlbear Rodeo.</div>`;
@@ -681,7 +726,7 @@ function initPopout() {
   let hasReceivedInitialState = false;
 
   window.addEventListener("message", (event) => {
-    if (event.source !== window.opener) return;
+    if (event.origin !== location.origin || event.source !== window.opener) return;
     const msg = event.data;
     if (!msg || msg.source !== MSG_SOURCE || msg.kind !== "state") return;
     role = msg.role;
@@ -695,17 +740,31 @@ function initPopout() {
     // and the follow-up DMG roll. Only force a re-render of the Sheet tab
     // when the sheet itself actually changed - other tabs still refresh
     // normally since they don't hold that kind of transient state.
-    const sheetChanged = JSON.stringify(sheet) !== JSON.stringify(msg.sheet);
+    //
+    // updatedAt is left out of the comparison: the opener stamps a fresh one
+    // on every save, so every echo of the pop-out's own edit used to look
+    // like a change and rebuild the Sheet tab mid-typing, losing focus.
+    const sheetChanged = sheetContent(sheet) !== sheetContent(msg.sheet);
     const slotChanged = gmSlot !== (msg.gmSlot ?? 1);
     const isFirstState = !hasReceivedInitialState;
     hasReceivedInitialState = true;
-    sheet = msg.sheet;
+    // While a field on the Sheet tab has focus, what's on screen is newer
+    // than the incoming copy (the edit is still on its way to the opener and
+    // will come back in a later sync), so keep it rather than redraw.
+    const keepLocalSheet = !isFirstState && !slotChanged && (!sheetChanged || isEditingSheetField());
+    if (keepLocalSheet) {
+      // Same object the Sheet tab's inputs are bound to; just take the
+      // newer save timestamp.
+      sheet.updatedAt = Math.max(sheet.updatedAt, msg.sheet?.updatedAt ?? 0);
+    } else {
+      sheet = msg.sheet;
+    }
     log = msg.log;
     tokenPool = msg.tokenPool ?? defaultTokenPool();
     partyMembers = msg.partyMembers ?? [];
     gmSlot = msg.gmSlot ?? 1;
     gmSlotNames = msg.gmSlotNames ?? gmSlotNames;
-    if (isFirstState || currentTab !== "sheet" || sheetChanged || slotChanged) render();
+    if (isFirstState || currentTab !== "sheet" || slotChanged || (sheetChanged && !keepLocalSheet)) render();
   });
 
   render(); // show something immediately while we wait for state

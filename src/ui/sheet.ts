@@ -50,13 +50,24 @@ let debounceTimer: ReturnType<typeof setTimeout> | undefined;
 // was the root cause of "DMG box shows 0 after a successful HIT".
 const pendingHitsByWeaponId = new Map<string, number>();
 
+// The save the debounce timer will run when it fires, kept so it can be run
+// early (flushPendingSave) as well as dropped (cancelPendingSave).
+let pendingSave: (() => void) | null = null;
+
 function debounceSave(sheet: CharacterSheet, onSave: (s: CharacterSheet) => void) {
   clearTimeout(debounceTimer);
   console.log("[VoidBorn/sheet.ts] Edit detected, debounce (re)started (300ms)");
+  pendingSave = () => onSave(sheet);
   debounceTimer = setTimeout(() => {
     console.log("[VoidBorn/sheet.ts] Debounce fired, calling onSave with current sheet snapshot");
-    onSave(sheet);
+    runPendingSave();
   }, 300);
+}
+
+function runPendingSave() {
+  const save = pendingSave;
+  pendingSave = null;
+  save?.();
 }
 
 /**
@@ -68,6 +79,17 @@ function debounceSave(sheet: CharacterSheet, onSave: (s: CharacterSheet) => void
  */
 export function cancelPendingSave() {
   clearTimeout(debounceTimer);
+  pendingSave = null;
+}
+
+/**
+ * Runs any pending debounced save right now instead of waiting for the
+ * timer. Used before switching Arbitrator slots, so an edit typed just
+ * before the switch is saved to the slot it was made in rather than lost.
+ */
+export function flushPendingSave() {
+  clearTimeout(debounceTimer);
+  runPendingSave();
 }
 
 function textField(
@@ -318,7 +340,7 @@ export function renderSheet(
     }
 
     if (locked) {
-      box.title = `Click to roll a ${attr.label} test`;
+      box.title = attr.key === "tgh" ? "Click to roll a TGH test (uses effective TGH)" : `Click to roll a ${attr.label} test`;
       box.classList.add("rollable");
 
       // SAV specifically needs a one-off situational modifier (e.g. -1 when
@@ -336,7 +358,14 @@ export function renderSheet(
 
       box.addEventListener("click", () => {
         const bonuses = computeBonuses(sheet);
-        const base = attr.key === "sav" ? effectiveSav(sheet, bonuses) : Number(input.value) || 0;
+        // SAV and TGH roll against their effective values (equipped gear and
+        // abilities included); every other attribute has no bonuses yet.
+        const base =
+          attr.key === "sav"
+            ? effectiveSav(sheet, bonuses)
+            : attr.key === "tgh"
+              ? effectiveTgh(sheet, bonuses)
+              : Number(input.value) || 0;
         const situational = savModInput ? Number(savModInput.value) || 0 : 0;
         const target = base + situational;
         const result = rollTest(target);

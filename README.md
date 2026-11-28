@@ -3,9 +3,9 @@
 A character sheet, dice roller, and Arbitrator resolution-table tool for the **Void Born**
 (Departmento Colonia) tabletop RPG, built as an [Owlbear Rodeo](https://www.owlbear.rodeo/) extension.
 
-Current version: **v1.1.1**
+Current version: **v1.1.2**
 
-## Patch changelog (v1.0.1 - v1.1.1)
+## Patch changelog (v1.0.1 - v1.1.2)
 
 These point releases aren't shown in the in-app About tab (which covers
 feature-level milestones only) but are recorded here for reference:
@@ -59,6 +59,21 @@ feature-level milestones only) but are recorded here for reference:
   and clipping in sheet boxes, and "STR"/"PRS"/"Ranged" being cut off in the
   weapon dropdowns (#15) - Special Elite is now self-hosted with corrected
   line metrics.
+- **v1.1.2** — Fixed the pop-out window redrawing the sheet after every
+  save, which knocked you out of the field you were typing in. Switching
+  Arbitrator slots now saves an edit made just before the switch to the
+  slot it was made in (it used to be dropped), a save that finishes after a
+  switch can no longer put the old slot's sheet or name on the new slot,
+  and clicking slots quickly can't show the wrong slot's sheet. The "Restore
+  Local Backup" banner now only applies to the slot it was found for. TGH
+  tests, and weapons that use TGH for HIT or DMG, now include equipped TGH
+  bonuses (e.g. Storm Shield), matching the "eff." value shown. DMG formulas
+  with spaces ("STR - 1") now read the minus sign correctly. The feedback
+  form now caps field lengths on the server, stops @names from notifying
+  GitHub users, and limits submissions (5 per hour per person, 30 per day
+  overall). Pop-out window messages are restricted to this site. The JPEG
+  export library now loads only when you export, so the popover opens
+  faster.
 
 ## Features
 

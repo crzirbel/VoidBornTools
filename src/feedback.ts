@@ -69,6 +69,7 @@ function render() {
   descLabel.textContent = "Description";
   const descInput = document.createElement("textarea");
   descInput.required = true;
+  descInput.maxLength = 4000; // matches the server-side cap in api-worker.ts
   descInput.rows = 6;
   descInput.placeholder = "What happened? What did you expect instead? Steps to reproduce if it's a bug.";
   descLabel.appendChild(descInput);
@@ -130,14 +131,16 @@ function render() {
       });
 
       if (!res.ok) {
-        throw new Error("Server rejected the submission");
+        // The server explains rejections (e.g. the hourly limit) in `error`.
+        const body = await res.json().catch(() => ({}));
+        throw new Error(body?.error ?? "Server rejected the submission");
       }
 
       state = "success";
       render();
     } catch (err) {
       state = "error";
-      errorMessage = String(err);
+      errorMessage = err instanceof Error ? err.message : String(err);
       render();
     }
   });

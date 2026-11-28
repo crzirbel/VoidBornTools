@@ -23,20 +23,86 @@ function json(body: unknown, status = 200): Response {
   });
 }
 
+// ---- Player feedback -> GitHub issue ---------------------------------------
+//
+// Limits are enforced here, not just in the form, since anyone can POST to
+// this URL directly. Every accepted submission files an issue with the repo
+// token, so: lengths are capped, @mentions are defused (GitHub would notify
+// whoever is named), and each IP gets a small hourly allowance plus a
+// site-wide daily ceiling. Raw IPs are never stored - only a salted hash,
+// kept just long enough to count recent submissions.
+
+const FEEDBACK_MAX_TITLE = 120;
+const FEEDBACK_MAX_DESCRIPTION = 4000;
+const FEEDBACK_MAX_REPORTER = 60;
+const FEEDBACK_PER_IP_PER_HOUR = 5;
+const FEEDBACK_SITE_PER_DAY = 30;
+const HOUR_MS = 60 * 60 * 1000;
+const DAY_MS = 24 * HOUR_MS;
+
+let feedbackTableReady = false;
+
+async function ensureFeedbackTable(env: any): Promise<void> {
+  if (feedbackTableReady) return;
+  await env.DB.prepare(
+    `CREATE TABLE IF NOT EXISTS feedback_log (
+       ip_hash TEXT    NOT NULL,
+       ts      INTEGER NOT NULL
+     )`
+  ).run();
+  await env.DB.prepare("CREATE INDEX IF NOT EXISTS feedback_log_ts ON feedback_log (ts)").run();
+  feedbackTableReady = true;
+}
+
+async function hashIp(ip: string): Promise<string> {
+  const bytes = new TextEncoder().encode(`voidborn-feedback:${ip}`);
+  const digest = await crypto.subtle.digest("SHA-256", bytes);
+  return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+/** Stops GitHub turning "@name" into a mention/notification (zero-width space after the @). */
+function defuseMentions(text: string): string {
+  return text.replace(/@(?=[A-Za-z0-9-])/g, "@\u200B");
+}
+
+function cleanField(value: unknown, max: number): string {
+  return typeof value === "string" ? value.trim().slice(0, max) : "";
+}
+
 async function handleFeedback(request: Request, env: any): Promise<Response> {
+  let data: any;
   try {
-    const data: any = await request.json();
-    const { title, description, reporter, honeypot } = data;
+    const text = await request.text();
+    if (text.length > 16 * 1024) return json({ error: "Submission too large" }, 413);
+    data = JSON.parse(text);
+  } catch {
+    return json({ error: "Invalid JSON" }, 400);
+  }
 
-    // Bots fill hidden fields; humans won't see this field at all
-    if (honeypot) {
-      return new Response(JSON.stringify({ ok: true }), { status: 200 });
-    }
-    if (!title || !description) {
-      return new Response(JSON.stringify({ error: "Missing title or description" }), { status: 400 });
+  // Bots fill hidden fields; humans won't see this field at all
+  if (data?.honeypot) return json({ ok: true });
+
+  const title = cleanField(data?.title, FEEDBACK_MAX_TITLE);
+  const description = cleanField(data?.description, FEEDBACK_MAX_DESCRIPTION);
+  const reporter = cleanField(data?.reporter, FEEDBACK_MAX_REPORTER);
+  if (!title || !description) return json({ error: "Missing title or description" }, 400);
+
+  try {
+    await ensureFeedbackTable(env);
+    const now = Date.now();
+    const ipHash = await hashIp(request.headers.get("CF-Connecting-IP") ?? "unknown");
+    await env.DB.prepare("DELETE FROM feedback_log WHERE ts < ?1").bind(now - DAY_MS).run();
+    const perIp = await env.DB.prepare("SELECT COUNT(*) AS n FROM feedback_log WHERE ip_hash = ?1 AND ts >= ?2")
+      .bind(ipHash, now - HOUR_MS)
+      .first();
+    const siteWide = await env.DB.prepare("SELECT COUNT(*) AS n FROM feedback_log").first();
+    if (Number(perIp?.n) >= FEEDBACK_PER_IP_PER_HOUR || Number(siteWide?.n) >= FEEDBACK_SITE_PER_DAY) {
+      return json({ error: "Too much feedback sent recently. Please try again later." }, 429);
     }
 
-    const body = `${description}\n\n---\n*Submitted via in-app feedback form${reporter ? ` by ${reporter}` : ""}*`;
+    const body =
+      `${defuseMentions(description)}\n\n---\n*Submitted via in-app feedback form` +
+      `${reporter ? ` by ${defuseMentions(reporter)}` : ""}*`;
 
     const ghRes = await fetch("https://api.github.com/repos/crzirbel/VoidBornTools/issues", {
       method: "POST",
@@ -46,19 +112,20 @@ async function handleFeedback(request: Request, env: any): Promise<Response> {
         "User-Agent": "voidborn-feedback-worker",
         "Content-Type": "application/json",
       },
-      body: JSON.stringify({ title, body, labels: ["player-feedback"] }),
+      body: JSON.stringify({ title: defuseMentions(title), body, labels: ["player-feedback"] }),
     });
 
     if (!ghRes.ok) {
-      return new Response(JSON.stringify({ error: "GitHub API error" }), { status: 502 });
+      console.error("feedback: GitHub API error", ghRes.status, await ghRes.text());
+      return json({ error: "GitHub API error" }, 502);
     }
 
-    return new Response(JSON.stringify({ ok: true }), {
-      status: 200,
-      headers: { "Content-Type": "application/json" },
-    });
-  } catch {
-    return new Response(JSON.stringify({ error: "Server error" }), { status: 500 });
+    // Only successful submissions count against the limits.
+    await env.DB.prepare("INSERT INTO feedback_log (ip_hash, ts) VALUES (?1, ?2)").bind(ipHash, now).run();
+    return json({ ok: true });
+  } catch (err) {
+    console.error("feedback failed", err);
+    return json({ error: "Server error" }, 500);
   }
 }
 

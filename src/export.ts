@@ -1,4 +1,3 @@
-import html2canvas from "html2canvas";
 import type { CharacterSheet } from "./types";
 import { computeBonuses, effectiveSav } from "./combat";
 
@@ -214,6 +213,9 @@ export async function exportSheetAsJpeg(sheet: CharacterSheet): Promise<void> {
   const node = buildExportLayout(sheet);
   document.body.appendChild(node);
   try {
+    // Loaded on demand: html2canvas is ~350 kB and only this export uses it,
+    // so it stays out of the popover's startup bundle.
+    const { default: html2canvas } = await import("html2canvas");
     const canvas = await html2canvas(node, {
       scale: 2,
       backgroundColor: "#ffffff",

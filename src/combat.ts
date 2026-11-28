@@ -118,8 +118,7 @@ export function weaponHitTarget(
   bonuses: ComputedBonuses = computeBonuses(sheet)
 ): number {
   if (!weapon.hit) return 0;
-  const key = weapon.hit.toLowerCase() as keyof CharacterSheet;
-  const base = Number(sheet[key]) || 0;
+  const base = attributeValue(sheet, weapon.hit, bonuses);
   // bonuses.meleeHitBonus already includes sheet-wide equipped-wargear melee
   // bonuses (e.g. Holy Water) since those apply to every melee weapon;
   // ranged HIT bonuses from wargear are weapon-linked, so they're added
@@ -151,13 +150,28 @@ export function effectiveTgh(
 }
 
 /**
+ * The value an attribute is rolled or calculated against. TGH includes its
+ * equipped/ability bonuses; the other test attributes have none yet.
+ */
+export function attributeValue(
+  sheet: CharacterSheet,
+  attribute: TestAttribute,
+  bonuses: ComputedBonuses = computeBonuses(sheet)
+): number {
+  if (attribute === "TGH") return effectiveTgh(sheet, bonuses);
+  return Number(sheet[attribute.toLowerCase() as keyof CharacterSheet]) || 0;
+}
+
+/**
  * Parses a weapon's DMG field, which accepts either a flat number ("5") or
  * an attribute-based formula ("STR+2", "AGL-1", or just "STR"). Pulls the
  * first number and first attribute code found anywhere in the string, so
  * either order works.
  */
 export function parseDamageFormula(text: string): { base: number; attribute: TestAttribute | null } {
-  const cleaned = (text || "").toUpperCase();
+  // Spaces are dropped first so "STR - 1" reads the same as "STR-1"
+  // (otherwise the minus sign is separated from its number and lost).
+  const cleaned = (text || "").toUpperCase().replace(/\s+/g, "");
   const attrMatch = cleaned.match(/\b(STR|AGL|TGH|INT|WIL|PRS)\b/);
   const numMatch = cleaned.match(/-?\d+/);
   return {
@@ -173,7 +187,7 @@ export function weaponDamageTarget(
   bonuses: ComputedBonuses = computeBonuses(sheet)
 ): number {
   const { base, attribute } = parseDamageFormula(weapon.dmg);
-  const attrValue = attribute ? Number(sheet[attribute.toLowerCase() as keyof CharacterSheet]) || 0 : 0;
+  const attrValue = attribute ? attributeValue(sheet, attribute, bonuses) : 0;
   return base + attrValue + bonuses.dmgBonus + weapon.dmgBonus;
 }
 
