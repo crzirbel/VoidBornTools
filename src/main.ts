@@ -1,14 +1,27 @@
 import OBR from "@owlbear-rodeo/sdk";
 import "./style.css";
-import type { CharacterSheet, RollLogEntry, TokenPool } from "./types";
-import { emptySheet, defaultTokenPool } from "./types";
+import type { CharacterSheet, DiseaseFlip, RollLogEntry, Season, SessionState, TokenPool } from "./types";
+import { emptySheet, defaultTokenPool, defaultSessionState } from "./types";
 import { renderSheet, cancelPendingSave, flushPendingSave } from "./ui/sheet";
 import { renderTables } from "./ui/tables";
 import { renderLog } from "./ui/log";
 import { renderRoster } from "./ui/roster";
 import { renderAbout } from "./ui/about";
 import * as obr from "./obr";
-import type { PartyMember } from "./obr";
+import type { PartyMember, SessionPlayer, SessionSnapshot } from "./obr";
+import { setConditionModifiers } from "./combat";
+import {
+  beginSession,
+  conditionModsFor,
+  cureLogEntry,
+  flipForDisease,
+  flipLogEntry,
+  rerollWeather,
+  sessionEndLogEntry,
+  sessionStartLogEntry,
+  weatherLogEntry,
+} from "./session";
+import { buildSessionCard, buildSessionPanel } from "./ui/session";
 import type { ResultPayload } from "./ui/result";
 import { buildTokenSpendLogEntry, buildTokenBurnLogEntry, buildTokenGrantLogEntry } from "./dice";
 import { backupSheetLocally, readLocalBackup, isSheetBlank } from "./localBackup";
@@ -23,6 +36,11 @@ let sheet: CharacterSheet = emptySheet();
 let log: RollLogEntry[] = [];
 let tokenPool: TokenPool = defaultTokenPool();
 let partyMembers: PartyMember[] = [];
+// Session (outbreak + weather): the Arbitrator's shared record, every
+// player's coin flip for it, and (Arbitrator only) who can catch it.
+let session: SessionState = defaultSessionState();
+let sessionFlips: Record<string, DiseaseFlip> = {};
+let sessionPlayers: SessionPlayer[] = [];
 let playerName = "Colonist";
 let playerId = "";
 let role: "GM" | "PLAYER" = "PLAYER";
@@ -79,7 +97,21 @@ function postToPopout(message: Record<string, unknown>) {
 }
 
 function syncPopout() {
-  postToPopout({ kind: "state", role, playerName, playerId, sheet, log, tokenPool, partyMembers, gmSlot, gmSlotNames });
+  postToPopout({
+    kind: "state",
+    role,
+    playerName,
+    playerId,
+    sheet,
+    log,
+    tokenPool,
+    partyMembers,
+    gmSlot,
+    gmSlotNames,
+    session,
+    sessionFlips,
+    sessionPlayers,
+  });
 }
 
 async function saveSheet(updated: CharacterSheet) {
@@ -431,6 +463,9 @@ function render() {
     // silently wipe out anything appended beforehand.
     if (role === "GM") {
       content.insertBefore(buildGmSlotBar(), content.firstChild);
+    } else {
+      const card = buildSessionCard({ session, flip: sessionFlips[playerId], onFlip: handleFlipDisease });
+      if (card) content.insertBefore(card, content.firstChild);
     }
   } else if (currentTab === "tables") {
     renderTables(content, sheet, playerName, handleRoll, {
@@ -441,13 +476,138 @@ function render() {
       onBurn: handleBurnToken,
       onGrant: handleGrantToken,
     });
+    // Arbitrator's Session panel (begin/end, weather, everyone's flips).
+    // Inserted after renderTables, which clears its container first.
+    if (role === "GM") {
+      content.insertBefore(
+        buildSessionPanel({
+          session,
+          players: sessionPlayers,
+          flips: sessionFlips,
+          onSetSeason: handleSetSeason,
+          onBegin: handleBeginSession,
+          onEnd: handleEndSession,
+          onRerollWeather: handleRerollWeather,
+          onFlipFor: handleFlipFor,
+          onSetCured: handleSetCured,
+        }),
+        content.firstChild
+      );
+    }
   } else if (currentTab === "log") {
     renderLog(content, log, role, clearLog);
   } else if (currentTab === "roster") {
-    renderRoster(content, partyMembers);
+    renderRoster(content, partyMembers, session, sessionFlips);
   } else if (currentTab === "about") {
     renderAbout(content);
   }
+}
+
+// ---- Session (outbreak + weather) ------------------------------------
+//
+// The Arbitrator rolls the session; each player flips for the disease. The
+// -1 is never written into a sheet: applyConditionMods() turns the shared
+// session record into a temporary modifier for this window's own sheet, so
+// ending the session (or a cure) puts every sheet back automatically.
+
+function applyConditionMods() {
+  // Players only: the Arbitrator's sheets are NPC slots, which don't catch it.
+  setConditionModifiers(role === "PLAYER" ? conditionModsFor(session, sessionFlips[playerId]) : {});
+}
+
+function adoptSessionSnapshot(snapshot: SessionSnapshot): boolean {
+  const changed =
+    JSON.stringify(snapshot.session) !== JSON.stringify(session) ||
+    JSON.stringify(snapshot.flips) !== JSON.stringify(sessionFlips);
+  session = snapshot.session;
+  sessionFlips = snapshot.flips;
+  applyConditionMods();
+  return changed;
+}
+
+/** Runs an Arbitrator session action (relayed to the embedded window from a pop-out). */
+async function runSessionAction(what: string, action: () => Promise<void>) {
+  try {
+    await action();
+  } catch (err) {
+    await obr.reportRoomWriteFailure(what, err);
+  }
+}
+
+async function handleFlipDisease() {
+  if (isPopout) {
+    postToOpener({ kind: "session-flip" });
+    return;
+  }
+  await runSessionAction("your disease flip", async () => {
+    // Re-read first: never flip twice for the same session (two windows, double click).
+    const { session: current, flips } = await obr.loadSessionSnapshot();
+    const active = current.active;
+    if (!active || flips[playerId]) return;
+    const flip = flipForDisease(active.id);
+    await obr.saveDiseaseFlip(playerId, flip);
+    await handleRoll(flipLogEntry(playerName, sheet.name, active, flip));
+  });
+}
+
+async function handleBeginSession() {
+  if (isPopout) return postToOpener({ kind: "session-begin" });
+  await runSessionAction("the new session", async () => {
+    const next = beginSession(await obr.loadSessionSnapshot().then((s) => s.session));
+    await obr.saveSessionAndClearFlips(next);
+    await handleRoll(sessionStartLogEntry(playerName, next.active!));
+  });
+}
+
+async function handleEndSession() {
+  if (isPopout) return postToOpener({ kind: "session-end" });
+  await runSessionAction("ending the session", async () => {
+    const { session: current } = await obr.loadSessionSnapshot();
+    if (!current.active) return;
+    await obr.saveSessionAndClearFlips({ ...current, active: null });
+    await handleRoll(sessionEndLogEntry(playerName, current.active.number));
+  });
+}
+
+async function handleRerollWeather() {
+  if (isPopout) return postToOpener({ kind: "session-weather" });
+  await runSessionAction("the weather reroll", async () => {
+    const next = rerollWeather((await obr.loadSessionSnapshot()).session);
+    if (!next.active) return;
+    await obr.saveSession(next);
+    await handleRoll(weatherLogEntry(playerName, next.active));
+  });
+}
+
+async function handleSetSeason(season: Season) {
+  if (isPopout) return postToOpener({ kind: "session-season", season });
+  await runSessionAction("the season", async () => {
+    const { session: current } = await obr.loadSessionSnapshot();
+    await obr.saveSession({ ...current, season });
+  });
+}
+
+async function handleFlipFor(player: SessionPlayer) {
+  if (isPopout) return postToOpener({ kind: "session-flip-for", player });
+  await runSessionAction("that disease flip", async () => {
+    const { session: current, flips } = await obr.loadSessionSnapshot();
+    const active = current.active;
+    if (!active || flips[player.playerId]) return;
+    const flip = flipForDisease(active.id);
+    await obr.saveDiseaseFlip(player.playerId, flip);
+    await handleRoll(flipLogEntry(playerName, player.characterName || player.playerName, active, flip));
+  });
+}
+
+async function handleSetCured(player: SessionPlayer, cured: boolean) {
+  if (isPopout) return postToOpener({ kind: "session-cure", player, cured });
+  await runSessionAction("the cure", async () => {
+    const { session: current, flips } = await obr.loadSessionSnapshot();
+    const flip = flips[player.playerId];
+    if (!current.active || !flip?.diseased || flip.cured === cured) return;
+    await obr.saveDiseaseFlip(player.playerId, { ...flip, cured });
+    await handleRoll(cureLogEntry(playerName, player.characterName || player.playerName, current.active, cured));
+  });
 }
 
 // ---- Bootstrapping ---------------------------------------------------
@@ -628,8 +788,10 @@ async function initEmbedded() {
 
     log = await obr.loadLog();
     tokenPool = await obr.loadTokenPool();
+    adoptSessionSnapshot(await obr.loadSessionSnapshot());
     if (role === "GM") {
       partyMembers = await obr.getPartySheets();
+      sessionPlayers = await obr.getSessionPlayers();
     }
 
     render();
@@ -652,10 +814,20 @@ async function initEmbedded() {
       syncPopout();
     });
 
+    obr.onSessionChange((snapshot) => {
+      if (!adoptSessionSnapshot(snapshot)) return;
+      // The session card, the stat boxes' "eff." values, the Arbitrator's
+      // panel and the Roster all depend on it. Skipped mid-typing on the
+      // Sheet tab (the next render picks it up; rolls already use it).
+      if (currentTab !== "log" && currentTab !== "about" && !isEditingSheetField()) render();
+      syncPopout();
+    });
+
     if (role === "GM") {
-      obr.onPartyChange((members) => {
+      obr.onPartyChange(async (members) => {
         partyMembers = members;
-        if (currentTab === "roster") render();
+        sessionPlayers = await obr.getSessionPlayers();
+        if (currentTab === "roster" || currentTab === "tables") render();
         syncPopout();
       });
       // Sheets now live in room metadata rather than embedded in the player
@@ -663,7 +835,10 @@ async function initEmbedded() {
       // sheet - refresh the roster on any room metadata change too.
       obr.onRoomMetadataChange(async () => {
         partyMembers = await obr.getPartySheets();
-        if (currentTab === "roster") render();
+        const players = await obr.getSessionPlayers();
+        const playersChanged = JSON.stringify(players) !== JSON.stringify(sessionPlayers);
+        sessionPlayers = players;
+        if (currentTab === "roster" || (currentTab === "tables" && playersChanged)) render();
         syncPopout();
       });
     }
@@ -705,6 +880,20 @@ async function initEmbedded() {
         handleGrantToken();
       } else if (msg.kind === "switch-gm-slot" && role === "GM") {
         switchGmSlot(msg.slot);
+      } else if (msg.kind === "session-flip") {
+        handleFlipDisease();
+      } else if (role === "GM" && msg.kind === "session-begin") {
+        handleBeginSession();
+      } else if (role === "GM" && msg.kind === "session-end") {
+        handleEndSession();
+      } else if (role === "GM" && msg.kind === "session-weather") {
+        handleRerollWeather();
+      } else if (role === "GM" && msg.kind === "session-season") {
+        handleSetSeason(msg.season);
+      } else if (role === "GM" && msg.kind === "session-flip-for") {
+        handleFlipFor(msg.player);
+      } else if (role === "GM" && msg.kind === "session-cure") {
+        handleSetCured(msg.player, !!msg.cured);
       }
     });
   });
@@ -777,7 +966,20 @@ function initPopout() {
     partyMembers = msg.partyMembers ?? [];
     gmSlot = msg.gmSlot ?? 1;
     gmSlotNames = msg.gmSlotNames ?? gmSlotNames;
-    if (isFirstState || currentTab !== "sheet" || slotChanged || (sheetChanged && !keepLocalSheet)) render();
+    sessionPlayers = msg.sessionPlayers ?? [];
+    const sessionChanged = adoptSessionSnapshot({
+      session: msg.session ?? defaultSessionState(),
+      flips: msg.sessionFlips ?? {},
+    });
+    if (
+      isFirstState ||
+      currentTab !== "sheet" ||
+      slotChanged ||
+      (sheetChanged && !keepLocalSheet) ||
+      (sessionChanged && !isEditingSheetField())
+    ) {
+      render();
+    }
   });
 
   render(); // show something immediately while we wait for state

@@ -9,6 +9,7 @@ import type {
   WeaponKind,
   WargearEffects,
   WargearEntry,
+  StatKey,
 } from "../types";
 import {
   emptyAbilityEffects,
@@ -28,7 +29,7 @@ import { rollTest, buildTestLogEntry, buildAttackLogEntry, buildDamageLogEntry }
 import {
   computeBonuses,
   effectiveSav,
-  effectiveTgh,
+  effectiveStat,
   modifiersForKind,
   rollAttack,
   rollDamage,
@@ -198,6 +199,9 @@ export function renderSheet(
   lockBar.appendChild(lockBtn);
   container.appendChild(lockBar);
 
+  // "eff. N" note elements by stat, filled in by refreshBonusNotes() below.
+  const statNotes = new Map<StatKey, HTMLDivElement>();
+
   // Name + MOV + FGT row (neither is ever rolled directly)
   const nameRow = document.createElement("div");
   nameRow.className = "name-row";
@@ -232,8 +236,16 @@ export function renderSheet(
     input.addEventListener("input", () => {
       (sheet as any)[attr.key] = Number(input.value) || 0;
       debounceSave(sheet, onSave);
+      refreshBonusNotes();
     });
     box.appendChild(input);
+    // MOV can be lowered by a session disease (FGT can't).
+    if (attr.key === "mov") {
+      const note = document.createElement("div");
+      note.className = "attr-sub-note";
+      box.appendChild(note);
+      statNotes.set("mov", note);
+    }
     nameRow.appendChild(box);
   }
   container.appendChild(nameRow);
@@ -262,15 +274,21 @@ export function renderSheet(
     { key: "sav", label: "SAV" },
   ];
 
-  let tghNoteEl: HTMLDivElement | null = null;
   let savInputEl: HTMLInputElement | null = null;
-  // TGH can be boosted by abilities or equipped wargear (Storm Shield).
-  // SAV has no base value at all - refreshSavDisplay() keeps its box in
-  // sync with the computed total whenever equip state changes elsewhere
+  // "eff. N" notes under any stat whose effective value differs from its
+  // base: TGH from abilities/equipped wargear (Storm Shield), and any stat
+  // lowered by this session's disease. SAV has no base value at all - its
+  // box shows the computed total whenever equip state changes elsewhere
   // (e.g. the Wargear panel), unless the Arbitrator has it overridden.
   function refreshBonusNotes() {
     const bonuses = computeBonuses(sheet);
-    if (tghNoteEl) tghNoteEl.textContent = bonuses.tghBonus !== 0 ? `eff. ${effectiveTgh(sheet, bonuses)}` : "";
+    for (const [stat, note] of statNotes) {
+      const eff = effectiveStat(sheet, stat, bonuses);
+      const lowered = (bonuses.conditionMods[stat] ?? 0) < 0;
+      note.textContent = eff !== (Number(sheet[stat]) || 0) ? `eff. ${eff}` : "";
+      note.classList.toggle("condition", lowered);
+      note.title = lowered ? "Lowered by this session's disease" : "";
+    }
     if (savInputEl && !sheet.savOverride) savInputEl.value = String(bonuses.savBonus);
   }
 
@@ -333,14 +351,15 @@ export function renderSheet(
       box.appendChild(overrideRow);
     }
 
-    if (attr.key === "tgh") {
-      tghNoteEl = document.createElement("div");
-      tghNoteEl.className = "attr-sub-note";
-      box.appendChild(tghNoteEl);
+    if (attr.key !== "sav") {
+      const note = document.createElement("div");
+      note.className = "attr-sub-note";
+      box.appendChild(note);
+      statNotes.set(attr.key as StatKey, note);
     }
 
     if (locked) {
-      box.title = attr.key === "tgh" ? "Click to roll a TGH test (uses effective TGH)" : `Click to roll a ${attr.label} test`;
+      box.title = attr.key === "sav" ? "Click to roll a SAV test" : `Click to roll a ${attr.label} test (uses the effective value)`;
       box.classList.add("rollable");
 
       // SAV specifically needs a one-off situational modifier (e.g. -1 when
@@ -358,14 +377,9 @@ export function renderSheet(
 
       box.addEventListener("click", () => {
         const bonuses = computeBonuses(sheet);
-        // SAV and TGH roll against their effective values (equipped gear and
-        // abilities included); every other attribute has no bonuses yet.
-        const base =
-          attr.key === "sav"
-            ? effectiveSav(sheet, bonuses)
-            : attr.key === "tgh"
-              ? effectiveTgh(sheet, bonuses)
-              : Number(input.value) || 0;
+        // Every test rolls against the effective value: equipped gear and
+        // abilities, plus this session's disease.
+        const base = attr.key === "sav" ? effectiveSav(sheet, bonuses) : effectiveStat(sheet, attr.key as StatKey, bonuses);
         const situational = savModInput ? Number(savModInput.value) || 0 : 0;
         const target = base + situational;
         const result = rollTest(target);

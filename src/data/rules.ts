@@ -1,4 +1,4 @@
-// Rules text from Departmento Colonia v.0-2, pages 16-19, transcribed
+// Rules text from Departmento Colonia v.0-2, pages 10 and 16-19, transcribed
 // verbatim for the /rules page. The roll tables on pages 17-19 are not
 // repeated here: they live in tables.ts (fullName/full) and are referenced by
 // id, so the page and the in-app roller can never disagree on ranges.
@@ -12,6 +12,7 @@
 
 import { CORRUPTION, CRITICAL_FAIL, CRITICAL_HIT, HALLUCINATIONS, INJURY, PERILS_OF_THE_WARP, VEHICLE_DAMAGE } from "./tables";
 import type { RollTable } from "./tables";
+import { OUTBREAK_COLUMNS, OUTBREAK_INTRO, OUTBREAK_ROWS, SEASONS, WEATHER, WEATHER_INTRO } from "./town";
 
 export type RuleBlock =
   /** Two-column term/definition rows (attributes, actions, traits, combat steps). */
@@ -23,7 +24,14 @@ export type RuleBlock =
   /** A short grid of values, e.g. the Getting Better advances. */
   | { type: "grid"; columns: number; items: string[] }
   | { type: "table"; table: RollTable; die: string; footnotes?: string[] }
-  | { type: "statblock"; stats: [string, string][]; weapons: string[][]; abilities: [string, string][] };
+  | { type: "statblock"; stats: [string, string][]; weapons: string[][]; abilities: [string, string][] }
+  /**
+   * A grid table with a header row and a label column (page 10). `roll`
+   * says which die its Roll button uses and how a roll maps to a cell:
+   * "d100-cell" = tens digit picks the row, ones digit the column;
+   * "d10-row" = the roll picks the row.
+   */
+  | { type: "matrix"; corner: string; columns: string[]; rows: { label: string; cells: string[] }[]; footer?: string[]; roll: "d100-cell" | "d10-row" };
 
 export interface RuleSection {
   id: string;
@@ -35,6 +43,37 @@ export interface RuleSection {
 }
 
 export const RULE_SECTIONS: RuleSection[] = [
+  {
+    id: "recent-outbreak",
+    title: "Recent Outbreak",
+    page: 10,
+    blocks: [
+      { type: "para", text: OUTBREAK_INTRO.replace(/^Recent Outbreak: /, "") },
+      {
+        type: "matrix",
+        corner: "",
+        columns: OUTBREAK_COLUMNS.map((c) => c.label),
+        rows: OUTBREAK_ROWS.map((r) => ({ label: r.label, cells: r.names })),
+        footer: ["STAT", ...OUTBREAK_COLUMNS.map((c) => c.statLabel)],
+        roll: "d100-cell",
+      },
+    ],
+  },
+  {
+    id: "weather",
+    title: "Weather",
+    page: 10,
+    blocks: [
+      { type: "para", text: WEATHER_INTRO.replace(/^Weather: /, "") },
+      {
+        type: "matrix",
+        corner: "",
+        columns: SEASONS,
+        rows: WEATHER.map((cells, i) => ({ label: String(i), cells })),
+        roll: "d10-row",
+      },
+    ],
+  },
   {
     id: "character-attributes",
     title: "Character Attributes",

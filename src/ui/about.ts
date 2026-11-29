@@ -5,6 +5,15 @@ type ChangelogEntry = {
 
 const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "v1.3",
+    notes: [
+      "Added Sessions: the Arbitrator's new Session panel at the top of the Tables tab begins a session by rolling Recent Outbreak (D100) and Weather (D10, using the season the Arbitrator sets), straight from the rulebook's page 10 tables",
+      "Each player then flips a coin from the card at the top of their Sheet tab - heads, they catch the disease and the listed stat is -1 for the session (shown as \"eff.\" on the stat box and used by every roll). Their sheet itself is never changed",
+      "The Arbitrator can flip for an absent player, cure (or un-cure) anyone, reroll the weather, and end the session, which clears every disease at once. Diseased players are marked on the Roster",
+      "Added the Recent Outbreak and Weather tables to the Rules page",
+    ],
+  },
+  {
     version: "v1.2",
     notes: [
       "Added two reference pages on void-born.com, opened from the new Rules button in the header or from the About tab: Rules (the rulebook's rules, combat steps, weapon traits, every roll table in full, the Lesser Daemon and Daemonhost, and Corruption) and Store (every Buy Gear table with prices, the Cold Market, and Daemon Traits). Both are searchable; the Store can be sorted and filtered by gold, and its weapon traits link to their rules",
@@ -120,6 +129,10 @@ export function renderAbout(container: HTMLElement) {
     {
       heading: "Tables",
       body: "Shared resolution tables (Critical Hit, Critical Fail, Injury, Vehicle Damage, Hallucinations, Perils of the Warp, Corruption), a Charge move calculator, the Luck & Chaos token pool, and a simple Dice Roller (d2-d20, d100) for anything off-sheet. Anyone can roll, and results post to the shared Log.",
+    },
+    {
+      heading: "Sessions",
+      body: "At the start of each session the Arbitrator presses Begin Session on the Tables tab, which rolls the outbreak and the weather. Every player then flips from the card on their Sheet tab: heads means they caught the disease and lose 1 from the listed stat until the session ends or the Arbitrator cures them.",
     },
     {
       heading: "Log",

@@ -296,6 +296,7 @@
   white-space: nowrap;
 }
 
+.data-table td.rolled,
 .data-table tr.rolled td {
   background: #fff3c4 !important;
   outline: 2px solid #000000;
@@ -304,6 +305,16 @@
 
 .table-scroll {
   overflow-x: auto;
+}
+
+.matrix-table td.num {
+  white-space: normal;
+  font-size: 0.8rem;
+}
+
+.matrix-footer td {
+  font-weight: bold;
+  border-top: 2px solid #000000;
 }
 
 .sort-btn {

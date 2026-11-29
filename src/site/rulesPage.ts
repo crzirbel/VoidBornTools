@@ -3,7 +3,7 @@
 
 import { RULE_SECTIONS } from "../data/rules";
 import type { RuleBlock, RuleSection } from "../data/rules";
-import { el, inline, rollTable, scrollToHash, sectionHeading, siteHeader, slug } from "./shared";
+import { el, inline, rollButton, rollTable, scrollToHash, sectionHeading, siteHeader, slug } from "./shared";
 
 function renderBlock(block: RuleBlock, sectionId: string): HTMLElement {
   switch (block.type) {
@@ -62,6 +62,60 @@ function renderBlock(block: RuleBlock, sectionId: string): HTMLElement {
       wrap.appendChild(el("p", "die-note", block.die));
       wrap.appendChild(rollTable(block.table, block.footnotes));
       return wrap;
+    }
+    case "matrix": {
+      const wrap = el("div", "table-scroll");
+      const table = el("table", "data-table matrix-table");
+      const head = el("tr");
+      head.appendChild(el("th", undefined, block.corner));
+      for (const c of block.columns) head.appendChild(el("th", "num", c));
+      const thead = el("thead");
+      thead.appendChild(head);
+      table.appendChild(thead);
+      const body = el("tbody");
+      const rowEls: HTMLElement[] = [];
+      const cellEls: HTMLElement[][] = [];
+      for (const row of block.rows) {
+        const tr = el("tr");
+        tr.appendChild(el("td", "range", row.label));
+        cellEls.push(row.cells.map((c) => tr.appendChild(el("td", "num", c))));
+        body.appendChild(tr);
+        rowEls.push(tr);
+      }
+      if (block.footer) {
+        const tr = el("tr", "matrix-footer");
+        block.footer.forEach((c, i) => tr.appendChild(el("td", i === 0 ? "range" : "num", c)));
+        body.appendChild(tr);
+      }
+      table.appendChild(body);
+      // Roll button: highlight the cell (D100: tens = row, ones = column) or the row (D10).
+      const columnFor = (ones: number) => {
+        const idx = block.columns.findIndex((label) => {
+          const [a, b = a] = label.split("-").map(Number);
+          return ones >= a && ones <= b;
+        });
+        return Math.max(0, idx);
+      };
+      const control =
+        block.roll === "d100-cell"
+          ? rollButton(
+              "D100",
+              (roll) => cellEls[Math.floor(roll / 10)][columnFor(roll % 10)],
+              (roll) => {
+                const col = columnFor(roll % 10);
+                return `${String(roll).padStart(2, "0")}: ${block.rows[Math.floor(roll / 10)].cells[col]} (${block.footer?.[col + 1] ?? ""})`;
+              }
+            )
+          : rollButton(
+              "D10",
+              (roll) => rowEls[roll],
+              (roll) => `${roll}: ${block.columns.map((c, i) => `${c} ${block.rows[roll].cells[i]}`).join(" · ")}`
+            );
+      const holder = el("div");
+      holder.appendChild(control);
+      wrap.appendChild(table);
+      holder.appendChild(wrap);
+      return holder;
     }
     case "statblock": {
       const wrap = el("div", "statblock");
@@ -154,7 +208,7 @@ function init() {
     el(
       "p",
       "page-intro",
-      "From the Departmento Colonia rulebook, pages 16-19. Roll buttons here are just for reference; they don't post to the Owlbear log."
+      "From the Departmento Colonia rulebook, pages 10 and 16-19. Roll buttons here are just for reference; they don't post to the Owlbear log."
     )
   );
   for (const section of RULE_SECTIONS) main.appendChild(renderSection(section));

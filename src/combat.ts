@@ -1,4 +1,4 @@
-import type { CharacterSheet, TestAttribute, Weapon, WeaponKind } from "./types";
+import type { CharacterSheet, StatKey, TestAttribute, Weapon, WeaponKind } from "./types";
 import { rollD10 } from "./dice";
 
 export interface ComputedBonuses {
@@ -11,6 +11,20 @@ export interface ComputedBonuses {
   tghBonus: number;
   critThreshold: number;
   rerollRangedCritFail: boolean;
+  /** Temporary per-stat changes for this session (e.g. -1 INT from a disease). */
+  conditionMods: Partial<Record<StatKey, number>>;
+}
+
+// Temporary stat changes that apply to the sheet this window is showing -
+// currently a session disease (-1 to one stat). They are never saved into
+// the sheet: main.ts sets them from the shared session record, and every
+// effective-value calculation below picks them up. The Arbitrator's NPC
+// slots and the Roster's view of other players never get any (main.ts only
+// sets them for a player's own sheet).
+let conditionMods: Partial<Record<StatKey, number>> = {};
+
+export function setConditionModifiers(mods: Partial<Record<StatKey, number>>): void {
+  conditionMods = { ...mods };
 }
 
 /**
@@ -32,6 +46,7 @@ export function computeBonuses(sheet: CharacterSheet): ComputedBonuses {
     tghBonus: 0,
     critThreshold: 1,
     rerollRangedCritFail: false,
+    conditionMods: { ...conditionMods },
   };
 
   for (const ability of sheet.abilities) {
@@ -146,20 +161,30 @@ export function effectiveTgh(
   sheet: CharacterSheet,
   bonuses: ComputedBonuses = computeBonuses(sheet)
 ): number {
-  return sheet.tgh + bonuses.tghBonus;
+  return sheet.tgh + bonuses.tghBonus + (bonuses.conditionMods.tgh ?? 0);
 }
 
 /**
- * The value an attribute is rolled or calculated against. TGH includes its
- * equipped/ability bonuses; the other test attributes have none yet.
+ * A stat's effective value: base plus any bonuses. TGH includes equipped
+ * gear and abilities; every stat includes this session's condition
+ * modifiers (e.g. -1 from a disease).
  */
+export function effectiveStat(
+  sheet: CharacterSheet,
+  stat: StatKey,
+  bonuses: ComputedBonuses = computeBonuses(sheet)
+): number {
+  if (stat === "tgh") return effectiveTgh(sheet, bonuses);
+  return (Number(sheet[stat]) || 0) + (bonuses.conditionMods[stat] ?? 0);
+}
+
+/** The value an attribute is rolled or calculated against (its effective value; see effectiveStat). */
 export function attributeValue(
   sheet: CharacterSheet,
   attribute: TestAttribute,
   bonuses: ComputedBonuses = computeBonuses(sheet)
 ): number {
-  if (attribute === "TGH") return effectiveTgh(sheet, bonuses);
-  return Number(sheet[attribute.toLowerCase() as keyof CharacterSheet]) || 0;
+  return effectiveStat(sheet, attribute.toLowerCase() as StatKey, bonuses);
 }
 
 /**

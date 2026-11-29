@@ -1,7 +1,7 @@
 import OBR from "@owlbear-rodeo/sdk";
 import type { Player } from "@owlbear-rodeo/sdk";
-import type { CharacterSheet, RollLogEntry, TokenPool, TokenType } from "./types";
-import { emptySheet, emptyAbilityEffects, emptyWargearEffects, defaultTokenPool, MAX_TOKENS, makeId } from "./types";
+import type { CharacterSheet, DiseaseFlip, RollLogEntry, SessionState, TokenPool, TokenType } from "./types";
+import { emptySheet, emptyAbilityEffects, emptyWargearEffects, defaultTokenPool, defaultSessionState, MAX_TOKENS, makeId } from "./types";
 import type { ResultPayload } from "./ui/result";
 import { packSheet, hydrateStoredSheet } from "./sheetCodec";
 import { fetchGmSheet, putGmSheet } from "./gmStore";
@@ -13,6 +13,8 @@ const LOG_KEY = `${ID}/log`;
 const TOKEN_POOL_KEY = `${ID}/tokens`;
 const GM_ACTIVE_SLOT_PREFIX = `${ID}/gmActiveSlot/`; // which of the 4 slots an Arbitrator last had open
 const ROLL_CHANNEL = `${ID}/roll-toast`;
+const SESSION_KEY = `${ID}/session`; // the Arbitrator's session record (outbreak, weather, season)
+const DISEASE_PREFIX = `${ID}/disease/`; // one key per player id: their coin flip for the current outbreak
 const MAX_LOG_ENTRIES = 30;
 // The log also shares the room's ~16kB cap, so it's capped by size as well
 // as by count - long table-result rolls drop the oldest entries sooner.
@@ -578,4 +580,104 @@ async function saveGmSlotSheet(storageId: string, sheet: CharacterSheet): Promis
     if (attempt < MAX_ATTEMPTS) await new Promise((resolve) => setTimeout(resolve, 250 * attempt));
   }
   throw lastError instanceof Error ? lastError : new Error(String(lastError));
+}
+
+// ---- Sessions (outbreak + weather) ------------------------------------------
+//
+// The Arbitrator writes the session record; each player writes their own
+// coin-flip key (the Arbitrator may also write one for an absent player, or
+// to mark a cure). Sheets are never modified: the -1 is applied on the fly
+// from these records (see setConditionModifiers in combat.ts).
+
+function readSession(metadata: Record<string, unknown>): SessionState {
+  return { ...defaultSessionState(), ...((metadata[SESSION_KEY] as Partial<SessionState> | undefined) ?? {}) };
+}
+
+function readDiseaseFlips(metadata: Record<string, unknown>): Record<string, DiseaseFlip> {
+  const flips: Record<string, DiseaseFlip> = {};
+  for (const [key, value] of Object.entries(metadata)) {
+    if (key.startsWith(DISEASE_PREFIX) && value) flips[key.slice(DISEASE_PREFIX.length)] = value as DiseaseFlip;
+  }
+  return flips;
+}
+
+export interface SessionSnapshot {
+  session: SessionState;
+  /** Coin flips by player id. Flips from an earlier session are dropped. */
+  flips: Record<string, DiseaseFlip>;
+}
+
+function readSessionSnapshot(metadata: Record<string, unknown>): SessionSnapshot {
+  const session = readSession(metadata);
+  const flips = readDiseaseFlips(metadata);
+  for (const [id, flip] of Object.entries(flips)) {
+    if (flip.sessionId !== session.active?.id) delete flips[id];
+  }
+  return { session, flips };
+}
+
+export async function loadSessionSnapshot(): Promise<SessionSnapshot> {
+  return readSessionSnapshot(await OBR.room.getMetadata());
+}
+
+/** Fires on every room metadata change; callers compare snapshots to skip unrelated changes. */
+export function onSessionChange(callback: (snapshot: SessionSnapshot) => void) {
+  return OBR.room.onMetadataChange((metadata) => callback(readSessionSnapshot(metadata)));
+}
+
+export async function saveSession(session: SessionState): Promise<void> {
+  await OBR.room.setMetadata({ [SESSION_KEY]: session });
+}
+
+/** Writes one player's coin flip, or removes it (undefined). */
+export async function saveDiseaseFlip(playerId: string, flip: DiseaseFlip | undefined): Promise<void> {
+  await OBR.room.setMetadata({ [DISEASE_PREFIX + playerId]: flip });
+}
+
+/** Saves the session record and removes every coin flip, in one write (Begin/End Session). */
+export async function saveSessionAndClearFlips(session: SessionState): Promise<void> {
+  const metadata = await OBR.room.getMetadata();
+  const update: Record<string, unknown> = { [SESSION_KEY]: session };
+  for (const key of Object.keys(metadata)) if (key.startsWith(DISEASE_PREFIX)) update[key] = undefined;
+  await OBR.room.setMetadata(update);
+}
+
+export interface SessionPlayer {
+  playerId: string;
+  /** Owlbear name if connected, otherwise blank. */
+  playerName: string;
+  characterName: string;
+  connected: boolean;
+}
+
+/**
+ * Everyone who can catch the outbreak: players with a sheet in this room,
+ * connected or not (so the Arbitrator can flip for someone who's absent),
+ * plus connected players who haven't made a sheet yet. The Arbitrator
+ * (and their NPC slots) are left out.
+ */
+export async function getSessionPlayers(): Promise<SessionPlayer[]> {
+  const [players, metadata, selfId] = await Promise.all([OBR.party.getPlayers(), OBR.room.getMetadata(), OBR.player.getId()]);
+  const connected = new Map(players.map((p) => [p.id, p]));
+  const result = new Map<string, SessionPlayer>();
+  for (const [key, raw] of Object.entries(metadata)) {
+    if (!key.startsWith(SHEET_PREFIX) || raw === undefined) continue;
+    const id = key.slice(SHEET_PREFIX.length);
+    if (isGmSlotId(id) || id === selfId) continue;
+    const player = connected.get(id);
+    if (player?.role === "GM") continue;
+    result.set(id, {
+      playerId: id,
+      playerName: player?.name ?? "",
+      characterName: migrateSheet(raw).name,
+      connected: !!player,
+    });
+  }
+  for (const p of players) {
+    if (p.role === "GM" || result.has(p.id)) continue;
+    result.set(p.id, { playerId: p.id, playerName: p.name, characterName: "", connected: true });
+  }
+  return [...result.values()].sort((a, b) =>
+    (a.characterName || a.playerName).localeCompare(b.characterName || b.playerName)
+  );
 }

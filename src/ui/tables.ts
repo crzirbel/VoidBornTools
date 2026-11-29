@@ -7,6 +7,7 @@ import {
   rollCharge,
   buildChargeLogEntry,
 } from "../dice";
+import { effectiveStat } from "../combat";
 import type { FreeDieSize } from "../dice";
 import type { CharacterSheet, RollLogEntry } from "../types";
 import { renderTokenPool } from "./tokens";
@@ -134,7 +135,8 @@ function buildChargePanel(
   chargeBtn.className = "btn";
   chargeBtn.textContent = "Roll Charge";
   chargeBtn.addEventListener("click", () => {
-    const result = rollCharge(sheet.mov);
+    // Effective MOV, so a session disease lowering MOV counts.
+    const result = rollCharge(effectiveStat(sheet, "mov"));
     const entry = buildChargeLogEntry(playerName, result);
     onRoll(entry);
   });

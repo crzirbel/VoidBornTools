@@ -1,9 +1,15 @@
 import type { PartyMember } from "../obr";
-import type { CharacterSheet } from "../types";
+import type { CharacterSheet, DiseaseFlip, SessionState } from "../types";
+import { STAT_LABELS } from "../types";
 import { exportSheetJsonViaNewTab } from "../jsonio";
 import { computeBonuses, effectiveSav } from "../combat";
 
-export function renderRoster(container: HTMLElement, members: PartyMember[]) {
+export function renderRoster(
+  container: HTMLElement,
+  members: PartyMember[],
+  session: SessionState,
+  flips: Record<string, DiseaseFlip>
+) {
   container.innerHTML = "";
 
   const panel = document.createElement("div");
@@ -28,13 +34,21 @@ export function renderRoster(container: HTMLElement, members: PartyMember[]) {
   }
 
   for (const member of members) {
-    panel.appendChild(renderMemberRow(member));
+    panel.appendChild(renderMemberRow(member, conditionNote(member, session, flips)));
   }
 
   container.appendChild(panel);
 }
 
-function renderMemberRow(member: PartyMember): HTMLElement {
+/** "Skull Rash -1 INT" for a member who caught this session's disease and isn't cured. */
+function conditionNote(member: PartyMember, session: SessionState, flips: Record<string, DiseaseFlip>): string {
+  const active = session.active;
+  const flip = flips[member.id];
+  if (!active || !flip?.diseased || flip.cured) return "";
+  return `${active.outbreak.name} -1 ${STAT_LABELS[active.outbreak.stat]}`;
+}
+
+function renderMemberRow(member: PartyMember, condition: string): HTMLElement {
   const wrap = document.createElement("div");
   wrap.className = "roster-member";
 
@@ -50,6 +64,14 @@ function renderMemberRow(member: PartyMember): HTMLElement {
   label.className = "roster-member-label";
   label.textContent = member.sheet?.name ? `${member.name} — ${member.sheet.name}` : member.name;
   header.appendChild(label);
+
+  if (condition) {
+    const note = document.createElement("span");
+    note.className = "roster-condition";
+    note.textContent = condition;
+    note.title = "Diseased this session (base stats shown below)";
+    header.appendChild(note);
+  }
 
   if (member.role === "GM") {
     const badge = document.createElement("span");

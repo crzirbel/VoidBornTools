@@ -3,7 +3,7 @@
 A character sheet, dice roller, and Arbitrator resolution-table tool for the **Void Born**
 (Departmento Colonia) tabletop RPG, built as an [Owlbear Rodeo](https://www.owlbear.rodeo/) extension.
 
-Current version: **v1.2**
+Current version: **v1.3**
 
 ## Patch changelog (v1.0.1 - v1.1.2)
 
@@ -111,8 +111,19 @@ feature-level milestones only) but are recorded here for reference:
 - **Standalone sheet editor** (`/editor.html`) — an offline page (not connected
   to Owlbear Rodeo) for loading, editing, and re-saving a player's exported
   JSON sheet outside a live session.
+- **Sessions** — the Arbitrator's Session panel (top of the Tables tab) begins a
+  session by rolling Recent Outbreak (D100) and Weather (D10 for the chosen
+  season) from the rulebook's page 10 tables (`src/data/town.ts`). Each player
+  flips a coin from the card on their Sheet tab; heads catches the disease, a
+  -1 to one stat for the session. The -1 is never written into the sheet: the
+  session record (`…/session`) and each player's flip (`…/disease/<playerId>`)
+  live in room metadata, and every client applies them as a temporary
+  modifier (`setConditionModifiers` in `combat.ts`), so ending the session or
+  a cure restores every sheet at once. The Arbitrator can flip for absent
+  players, cure, reroll the weather and end the session; the Roster marks
+  diseased players. The Arbitrator's NPC slots never catch it.
 - **Rules & Store pages** (`/rules`, `/store` on void-born.com) — plain web
-  pages, outside Owlbear, transcribed verbatim from the rulebook (pages 12-19).
+  pages, outside Owlbear, transcribed verbatim from the rulebook (pages 10 and 12-19).
   Rules: attributes, actions, combat, weapon traits, every roll table in full,
   the Lesser Daemon and Daemonhost, and Corruption, with a contents sidebar,
   search, section links and local Roll buttons. The PDF's Luck Coins box is
@@ -230,6 +241,7 @@ src/
   sheetCodec.ts              # Compact sheet encoding for room metadata
   types.ts                  # CharacterSheet / RollLogEntry / TokenPool types
   dice.ts                    # Dice rolling + table lookup + log-entry builders
+  session.ts                 # Session rolls, coin flip, disease -> stat modifier
   combat.ts                   # ATK/HIT/DMG resolution, weapon bonus math
   obr.ts                       # OBR SDK wrapper (player/room metadata sync)
   export.ts                     # JPEG sheet export (html2canvas)
@@ -237,7 +249,8 @@ src/
   data/
     store.ts                # Buy Gear tables (rulebook pp. 12-15), verbatim; the
                              # single source for item stats and prices
-    rules.ts                 # Rules text (pp. 16-19), verbatim
+    rules.ts                 # Rules text (pp. 10, 16-19), verbatim
+    town.ts                  # Recent Outbreak + Weather tables (p. 10), verbatim
     tables.ts               # Critical Hit/Fail, Injury, Vehicle Damage,
                              # Hallucinations, Perils of the Warp, Corruption tables
                              # (short text for the app, full PDF text for /rules)
@@ -252,6 +265,7 @@ src/
     roster.ts                        # Roster tab (Arbitrator only)
     about.ts                          # About tab (usage guide, changelog, feedback)
     result.ts                          # Roll-result pop-up card
+    session.ts                          # Session card (players) + Session panel (Arbitrator)
   site/
     shared.ts             # Header, inline markup, local table roller for the pages
     rulesPage.ts           # /rules page

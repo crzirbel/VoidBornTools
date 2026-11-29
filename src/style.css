@@ -845,3 +845,85 @@ textarea {
   margin-left: 0.5rem;
   vertical-align: middle;
 }
+
+/* ---- Sessions (outbreak + weather) ---- */
+
+.session-card {
+  border: 2px solid #000000;
+  padding: 0.5rem 0.65rem;
+  margin-bottom: 0.6rem;
+  font-size: 0.85rem;
+}
+
+.session-card.diseased {
+  border-color: var(--red-bright);
+}
+
+.session-headline {
+  font-family: var(--font-heading);
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  font-size: 0.8rem;
+  margin-bottom: 0.2rem;
+}
+
+.session-line {
+  margin-bottom: 0.35rem;
+}
+
+.session-line .btn {
+  margin-left: 0.5rem;
+}
+
+.session-row {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+  margin: 0.4rem 0;
+}
+
+.session-row select {
+  margin-left: 0.25rem;
+}
+
+.session-hint {
+  text-align: left;
+  padding: 0.25rem 0 0.5rem;
+}
+
+.session-players {
+  border-top: 1px solid #d8d8d4;
+  margin-top: 0.4rem;
+}
+
+.session-player {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.3rem 0;
+  border-bottom: 1px solid #e4e4e0;
+  font-size: 0.85rem;
+}
+
+.session-player-name span {
+  color: var(--text-dim);
+  font-size: 0.75rem;
+}
+
+.session-player-status.waiting {
+  color: var(--text-dim);
+}
+
+.session-player-status.diseased,
+.attr-sub-note.condition {
+  color: var(--red-bright);
+  font-weight: bold;
+}
+
+.roster-condition {
+  color: var(--red-bright);
+  font-size: 0.75rem;
+  margin-left: 0.35rem;
+}

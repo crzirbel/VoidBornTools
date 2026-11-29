@@ -248,3 +248,54 @@ export interface TokenPool {
 export function defaultTokenPool(): TokenPool {
   return { tokens: Array(MAX_TOKENS).fill("luck") };
 }
+
+// ---- Sessions: outbreak + weather (Arbitrator rolls, players flip) -------
+
+/** Rulebook seasons, in the order of the Weather table (page 10). */
+export type Season = "Monsoon" | "The Bloom" | "Midsummer" | "The Harvest" | "Wintertide";
+
+/** Stats a disease can lower (the Recent Outbreak table's STAT row). */
+export type StatKey = "mov" | "str" | "agl" | "tgh" | "int" | "wil" | "prs";
+
+export const STAT_LABELS: Record<StatKey, string> = {
+  mov: "MOV",
+  str: "STR",
+  agl: "AGL",
+  tgh: "TGH",
+  int: "INT",
+  wil: "WIL",
+  prs: "PRS",
+};
+
+/** One running session, as rolled by the Arbitrator at Begin Session. */
+export interface ActiveSession {
+  id: string;
+  number: number;
+  startedAt: number;
+  outbreak: { roll: number; name: string; stat: StatKey };
+  weather: { roll: number; season: Season; result: string };
+}
+
+/** Shared session record. `season` and `number` persist after a session ends. */
+export interface SessionState {
+  season: Season;
+  /** Number of the most recent session started (0 before the first). */
+  number: number;
+  active: ActiveSession | null;
+}
+
+export function defaultSessionState(): SessionState {
+  return { season: "Monsoon", number: 0, active: null };
+}
+
+/**
+ * A player's coin flip for the current outbreak. Stored under the player's
+ * own key so two players flipping at once can't overwrite each other.
+ * Heads (1) means they caught the disease.
+ */
+export interface DiseaseFlip {
+  sessionId: string;
+  flip: 1 | 2;
+  diseased: boolean;
+  cured: boolean;
+}
