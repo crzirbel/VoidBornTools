@@ -1,4 +1,5 @@
 import type {
+  TokenType,
   AbilityEffects,
   AbilityEntry,
   CharacterSheet,
@@ -25,12 +26,14 @@ import { searchAbilityCatalog, abilityFromCatalog } from "../data/abilities";
 import { exportSheetAsJpeg } from "../export";
 import { exportSheetJsonViaNewTab, readFileAsText } from "../jsonio";
 import { migrateSheet } from "../obr";
-import { rollTest, buildTestLogEntry, buildAttackLogEntry, buildDamageLogEntry } from "../dice";
+import { rollTest, rollOnTable, buildTestLogEntry, buildAttackLogEntry, buildDamageLogEntry, buildTableLogEntry } from "../dice";
+import { CRITICAL_FAIL, CRITICAL_HIT, INJURY } from "../data/tables";
+import type { RollTable } from "../data/tables";
 import {
   computeBonuses,
   effectiveSav,
   effectiveStat,
-  modifiersForKind,
+  modifiersForWeapon,
   rollAttack,
   rollDamage,
   weaponAtkDiceCount,
@@ -88,6 +91,11 @@ export function cancelPendingSave() {
  * timer. Used before switching Arbitrator slots, so an edit typed just
  * before the switch is saved to the slot it was made in rather than lost.
  */
+/** True while an edit is waiting on the debounce timer. */
+export function hasPendingSave(): boolean {
+  return pendingSave !== null;
+}
+
 export function flushPendingSave() {
   clearTimeout(debounceTimer);
   runPendingSave();
@@ -112,6 +120,82 @@ function textField(
   return wrap;
 }
 
+/** Things the sheet needs from outside it, beyond the sheet itself. */
+export interface SheetExtras {
+  /** The token this viewer spends for +1 die: Luck for players, Chaos for the Arbitrator's NPCs. */
+  spendType: TokenType;
+  /** How many of that token are in the pool right now. */
+  available: number;
+  /** Flips one token (logged); resolves false if none was left. */
+  spend: () => Promise<boolean>;
+}
+
+const NO_EXTRAS: SheetExtras = { spendType: "luck", available: 0, spend: async () => false };
+
+type SpendCheck = { input: HTMLInputElement; label: HTMLElement; title: string; type: TokenType };
+
+// The "Spend Luck/Chaos" checkboxes on screen, so a change to the token pool
+// can enable or disable them without redrawing the sheet.
+let spendChecks: SpendCheck[] = [];
+
+/** Enables or disables every on-screen spend checkbox for the new token count. */
+export function updateSpendableTokens(available: number) {
+  spendChecks = spendChecks.filter((c) => c.input.isConnected);
+  for (const c of spendChecks) applySpendState(c, available);
+}
+
+function applySpendState(c: SpendCheck, available: number) {
+  const name = c.type === "luck" ? "Luck" : "Chaos";
+  const into = c.type === "luck" ? "Chaos" : "Luck";
+  c.input.disabled = available <= 0;
+  if (available <= 0) c.input.checked = false;
+  c.label.classList.toggle("disabled", available <= 0);
+  c.label.title =
+    available > 0
+      ? `${c.title} Turns one ${name} token into ${into} (${available} ${name} left).`
+      : `No ${name} tokens left to spend.`;
+}
+
+// Follow-up table rolls waiting to be made (F4), kept across re-renders like
+// pendingHitsByWeaponId: critical hits/fails from each weapon's last ATK, and
+// a failed TGH test (which sends you to the Injury Table).
+const pendingCritsByWeaponId = new Map<string, { hit: number; fail: number }>();
+let pendingInjuryRoll = false;
+
+/** "Spend Luck (+1 die)" / "Spend Chaos (+1 die)" checkbox; disabled while none are left. */
+function luckCheckbox(extras: SheetExtras, title: string): { el: HTMLElement; input: HTMLInputElement } {
+  const label = document.createElement("label");
+  label.className = "luck-check";
+  const input = document.createElement("input");
+  input.type = "checkbox";
+  label.appendChild(input);
+  label.appendChild(document.createTextNode(`Spend ${extras.spendType === "luck" ? "Luck" : "Chaos"} (+1 die)`));
+  label.addEventListener("click", (e) => e.stopPropagation());
+  const check: SpendCheck = { input, label, title, type: extras.spendType };
+  applySpendState(check, extras.available);
+  spendChecks.push(check);
+  return { el: label, input };
+}
+
+/** A small button that rolls a table and logs it, e.g. "Roll Critical Hit". */
+function tableFollowUpButton(
+  table: RollTable,
+  text: string,
+  playerName: string,
+  onRoll: (entry: RollLogEntry) => void,
+  after: () => void
+): HTMLButtonElement {
+  const btn = document.createElement("button");
+  btn.className = "btn secondary small follow-up";
+  btn.textContent = text;
+  btn.addEventListener("click", (e) => {
+    e.stopPropagation();
+    onRoll(buildTableLogEntry(playerName, table, rollOnTable(table)));
+    after();
+  });
+  return btn;
+}
+
 export function renderSheet(
   container: HTMLElement,
   sheet: CharacterSheet,
@@ -120,7 +204,8 @@ export function renderSheet(
   onSave: (sheet: CharacterSheet) => void,
   onRoll: (entry: RollLogEntry) => void,
   onToggleLock: () => void,
-  onImport: (sheet: CharacterSheet) => void
+  onImport: (sheet: CharacterSheet) => void,
+  extras: SheetExtras = NO_EXTRAS
 ) {
   container.innerHTML = "";
 
@@ -199,6 +284,51 @@ export function renderSheet(
   lockBar.appendChild(lockBtn);
   container.appendChild(lockBar);
 
+  // Gold box (built near the end); Buy updates it. F9.
+  let goldInputRef: HTMLInputElement | null = null;
+
+  /**
+   * One catalog result: name, category, price, and two buttons. "Add" adds
+   * it for free (loot, starting gear); "Buy" also takes its price from Gold,
+   * and is disabled when there isn't enough.
+   */
+  function fillCatalogRow(row: HTMLElement, entry: { name: string; category: string; gold: number }, add: () => void) {
+    const info = document.createElement("span");
+    info.textContent = `${entry.name} (${entry.category})`;
+    row.appendChild(info);
+    const price = document.createElement("span");
+    price.className = "catalog-price";
+    price.textContent = `${entry.gold} gold`;
+    row.appendChild(price);
+    const addBtn = document.createElement("button");
+    addBtn.className = "btn small secondary";
+    addBtn.textContent = "Add";
+    addBtn.title = "Add it without paying (loot, starting gear).";
+    addBtn.addEventListener("click", () => {
+      add();
+      onSave(sheet);
+    });
+    row.appendChild(addBtn);
+    const buyBtn = document.createElement("button");
+    buyBtn.className = "btn small";
+    buyBtn.textContent = "Buy";
+    const canAfford = sheet.gold >= entry.gold;
+    buyBtn.disabled = !canAfford;
+    buyBtn.title = canAfford ? `Add it and pay ${entry.gold} gold.` : `Not enough gold (you have ${sheet.gold}).`;
+    buyBtn.addEventListener("click", () => {
+      if (sheet.gold < entry.gold) return;
+      sheet.gold -= entry.gold;
+      if (goldInputRef) goldInputRef.value = String(sheet.gold);
+      add();
+      onSave(sheet);
+    });
+    row.appendChild(buyBtn);
+  }
+
+  // "Spend Luck" (players) / "Spend Chaos" (Arbitrator) for attribute tests (F3): one checkbox for the whole grid,
+  // used by the next test rolled, then cleared.
+  const testLuck = locked ? luckCheckbox(extras, "Add a die to your next Test.") : null;
+
   // "eff. N" note elements by stat, filled in by refreshBonusNotes() below.
   const statNotes = new Map<StatKey, HTMLDivElement>();
 
@@ -261,6 +391,10 @@ export function renderSheet(
   // Attributes: STR AGL TGH INT WIL PRS SAV, one compact row - all rollable
   const attrPanel = document.createElement("div");
   attrPanel.className = "panel";
+  if (testLuck) {
+    testLuck.el.classList.add("attr-luck");
+    attrPanel.appendChild(testLuck.el);
+  }
   const attrGrid = document.createElement("div");
   attrGrid.className = "attr-grid";
 
@@ -375,18 +509,32 @@ export function renderSheet(
         box.appendChild(savModInput);
       }
 
-      box.addEventListener("click", () => {
+      box.addEventListener("click", async () => {
         const bonuses = computeBonuses(sheet);
         // Every test rolls against the effective value: equipped gear and
         // abilities, plus this session's disease.
         const base = attr.key === "sav" ? effectiveSav(sheet, bonuses) : effectiveStat(sheet, attr.key as StatKey, bonuses);
         const situational = savModInput ? Number(savModInput.value) || 0 : 0;
         const target = base + situational;
-        const result = rollTest(target);
-        const label = situational !== 0 ? `${attr.label} Test (${situational > 0 ? "+" : ""}${situational})` : `${attr.label} Test`;
+        // Luck adds a die; the test keeps the best one.
+        let luck = false;
+        if (testLuck?.input.checked) {
+          testLuck.input.checked = false;
+          luck = await extras.spend();
+          if (!luck) return;
+        }
+        const result = rollTest(target, luck ? 2 : 1);
+        const mods: string[] = [];
+        if (situational !== 0) mods.push(`${situational > 0 ? "+" : ""}${situational}`);
+        if (luck) mods.push(extras.spendType === "luck" ? "Luck" : "Chaos");
+        const label = mods.length > 0 ? `${attr.label} Test (${mods.join(", ")})` : `${attr.label} Test`;
         const entry = buildTestLogEntry(playerName, label, result);
         onRoll(entry);
         if (savModInput) savModInput.value = "0";
+        if (attr.key === "tgh") {
+          pendingInjuryRoll = result.outcome === "fail" || result.outcome === "crit-fail";
+          renderAttrFollowUp();
+        }
       });
     }
 
@@ -394,6 +542,23 @@ export function renderSheet(
   }
 
   attrPanel.appendChild(attrGrid);
+
+  // Follow-up row: a failed TGH test means a roll on the Injury Table (F4).
+  const attrFollowUp = document.createElement("div");
+  attrFollowUp.className = "follow-up-row";
+  function renderAttrFollowUp() {
+    attrFollowUp.innerHTML = "";
+    if (!locked || !pendingInjuryRoll) return;
+    attrFollowUp.appendChild(document.createTextNode("Failed TGH: "));
+    attrFollowUp.appendChild(
+      tableFollowUpButton(INJURY, "Roll Injury Table", playerName, onRoll, () => {
+        pendingInjuryRoll = false;
+        renderAttrFollowUp();
+      })
+    );
+  }
+  renderAttrFollowUp();
+  attrPanel.appendChild(attrFollowUp);
   container.appendChild(attrPanel);
   refreshBonusNotes();
 
@@ -579,6 +744,11 @@ export function renderSheet(
       delBtn.addEventListener("click", () => {
         sheet.weapons = sheet.weapons.filter((w) => w.id !== weapon.id);
         pendingHitsByWeaponId.delete(weapon.id);
+        pendingCritsByWeaponId.delete(weapon.id);
+        // Unlink any wargear (Laser Sight, Hellfire Rounds...) that pointed at it (B12).
+        for (const item of sheet.wargear) {
+          if (item.effects?.linkedWeaponId === weapon.id) item.effects.linkedWeaponId = "";
+        }
         onSave(sheet);
         renderWeapons();
       });
@@ -656,7 +826,7 @@ export function renderSheet(
     function renderModifiers() {
       modBox.innerHTML = "";
       if (!locked) return;
-      const list = modifiersForKind(weapon.kind);
+      const list = modifiersForWeapon(sheet, weapon);
       const toggleBtn = document.createElement("button");
       toggleBtn.className = "btn secondary small";
       toggleBtn.textContent = "Modifiers";
@@ -699,6 +869,32 @@ export function renderSheet(
     let hitsLabel: HTMLSpanElement | null = null;
     let dmgCountInput: HTMLInputElement | null = null;
     let dmgRollBtn: HTMLButtonElement | null = null;
+    // F3: "Spend Luck/Chaos (+1 die)" for this weapon's next ATK.
+    const atkLuck = locked && atkRollBtn ? luckCheckbox(extras, "Add a die to this ATK.") : null;
+    // F4: buttons for the critical-hit / critical-fail tables after an ATK.
+    const critFollowUp = document.createElement("div");
+    critFollowUp.className = "follow-up-row";
+    function renderCritFollowUp() {
+      critFollowUp.innerHTML = "";
+      const pending = pendingCritsByWeaponId.get(weapon.id);
+      if (!locked || !pending || (pending.hit === 0 && pending.fail === 0)) return;
+      const left = (n: number) => (n > 1 ? ` (${n} left)` : "");
+      const update = (key: "hit" | "fail") => () => {
+        pending[key] -= 1;
+        if (pending.hit <= 0 && pending.fail <= 0) pendingCritsByWeaponId.delete(weapon.id);
+        renderCritFollowUp();
+      };
+      if (pending.hit > 0) {
+        critFollowUp.appendChild(
+          tableFollowUpButton(CRITICAL_HIT, `Roll Critical Hit${left(pending.hit)}`, playerName, onRoll, update("hit"))
+        );
+      }
+      if (pending.fail > 0) {
+        critFollowUp.appendChild(
+          tableFollowUpButton(CRITICAL_FAIL, `Roll Critical Fail${left(pending.fail)}`, playerName, onRoll, update("fail"))
+        );
+      }
+    }
 
     if (locked) {
       const combatRow = document.createElement("div");
@@ -707,6 +903,8 @@ export function renderSheet(
       // Rehydrate from the last ATK roll for this weapon, if any survived
       // (see pendingHitsByWeaponId comment above) - otherwise start blank.
       const pendingHits = pendingHitsByWeaponId.get(weapon.id);
+
+      if (atkLuck) combatRow.appendChild(atkLuck.el);
 
       hitsLabel = document.createElement("span");
       hitsLabel.className = "meta";
@@ -743,19 +941,28 @@ export function renderSheet(
       combatRow.appendChild(dmgRollBtn);
 
       block.appendChild(combatRow);
+      block.appendChild(critFollowUp);
+      renderCritFollowUp();
     }
 
     if (atkRollBtn) {
-      atkRollBtn.addEventListener("click", () => {
+      atkRollBtn.addEventListener("click", async () => {
         if (!weapon.hit) {
           showResult({ playerName, title: weapon.name || "Weapon", dice: [], outcome: "info", detail: "Set a HIT attribute first." });
           return;
         }
+        let luck = false;
+        if (atkLuck?.input.checked) {
+          atkLuck.input.checked = false;
+          luck = await extras.spend();
+          if (!luck) return;
+        }
         const bonuses = computeBonuses(sheet);
         const { delta: modDelta, labels: modLabels } = getActiveModifierTotal();
+        if (luck) modLabels.push(extras.spendType === "luck" ? "Luck" : "Chaos");
         const target = weaponHitTarget(sheet, weapon, bonuses) + modDelta;
         const atk = rollAttack(
-          weaponAtkDiceCount(sheet, weapon, bonuses),
+          weaponAtkDiceCount(sheet, weapon, bonuses) + (luck ? 1 : 0),
           target,
           bonuses.critThreshold,
           weapon.kind === "ranged" && bonuses.rerollRangedCritFail
@@ -771,6 +978,13 @@ export function renderSheet(
         pendingHitsByWeaponId.set(weapon.id, atk.hits);
         if (hitsLabel) hitsLabel.textContent = `Hits: ${atk.hits}`;
         if (dmgCountInput) dmgCountInput.value = String(weaponDamageDiceCount(atk.hits, weapon));
+        // Every 1 is a Critical Hit and every 0 a Critical Fail, each with a
+        // table roll (F4). A new ATK replaces any still waiting.
+        pendingCritsByWeaponId.set(weapon.id, {
+          hit: atk.crits,
+          fail: atk.dice.filter((d) => d.outcome === "crit-fail").length,
+        });
+        renderCritFollowUp();
       });
     }
 
@@ -885,18 +1099,10 @@ export function renderSheet(
       for (const entry of matches.slice(0, 40)) {
         const row = document.createElement("div");
         row.className = "catalog-result-row";
-        const info = document.createElement("span");
-        info.textContent = `${entry.name} (${entry.category})`;
-        row.appendChild(info);
-        const addBtn = document.createElement("button");
-        addBtn.className = "btn small";
-        addBtn.textContent = "Add";
-        addBtn.addEventListener("click", () => {
+        fillCatalogRow(row, entry, () => {
           sheet.weapons.push(weaponFromCatalog(entry));
-          onSave(sheet);
           renderWeapons();
         });
-        row.appendChild(addBtn);
         resultsList.appendChild(row);
       }
     }
@@ -1288,17 +1494,26 @@ export function renderSheet(
       linkLabel.title = "Which specific ranged weapon the Ranged HIT/ATK bonus above applies to.";
       linkWrap.appendChild(linkLabel);
       const linkSelect = document.createElement("select");
-      const noneOpt = document.createElement("option");
-      noneOpt.value = "";
-      noneOpt.textContent = "— None —";
-      linkSelect.appendChild(noneOpt);
-      for (const w of sheet.weapons.filter((w) => w.kind === "ranged")) {
-        const o = document.createElement("option");
-        o.value = w.id;
-        o.textContent = w.name || "(unnamed ranged weapon)";
-        if (item.effects.linkedWeaponId === w.id) o.selected = true;
-        linkSelect.appendChild(o);
-      }
+      // Rebuilt from the current weapon list each time it's opened, so a
+      // weapon added, renamed or removed above shows up without a full
+      // redraw (B12).
+      const populateLinkOptions = () => {
+        linkSelect.innerHTML = "";
+        const noneOpt = document.createElement("option");
+        noneOpt.value = "";
+        noneOpt.textContent = "— None —";
+        linkSelect.appendChild(noneOpt);
+        for (const w of sheet.weapons.filter((w) => w.kind === "ranged")) {
+          const o = document.createElement("option");
+          o.value = w.id;
+          o.textContent = w.name || "(unnamed ranged weapon)";
+          if (item.effects.linkedWeaponId === w.id) o.selected = true;
+          linkSelect.appendChild(o);
+        }
+      };
+      populateLinkOptions();
+      linkSelect.addEventListener("focus", populateLinkOptions);
+      linkSelect.addEventListener("mousedown", populateLinkOptions);
       linkSelect.addEventListener("change", () => {
         item.effects.linkedWeaponId = linkSelect.value;
         debounceSave(sheet, onSave);
@@ -1366,18 +1581,10 @@ export function renderSheet(
       for (const entry of matches.slice(0, 40)) {
         const row = document.createElement("div");
         row.className = "catalog-result-row";
-        const info = document.createElement("span");
-        info.textContent = `${entry.name} (${entry.category})`;
-        row.appendChild(info);
-        const addBtn = document.createElement("button");
-        addBtn.className = "btn small";
-        addBtn.textContent = "Add";
-        addBtn.addEventListener("click", () => {
+        fillCatalogRow(row, entry, () => {
           sheet.wargear.push(wargearFromCatalog(entry));
-          onSave(sheet);
           renderWargear();
         });
-        row.appendChild(addBtn);
         resultsList.appendChild(row);
       }
     }
@@ -1523,6 +1730,7 @@ export function renderSheet(
   goldInput.type = "number";
   goldInput.value = String(sheet.gold);
   goldInput.disabled = locked;
+  goldInputRef = goldInput;
   goldInput.addEventListener("input", () => {
     sheet.gold = Number(goldInput.value) || 0;
     debounceSave(sheet, onSave);

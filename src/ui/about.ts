@@ -5,104 +5,82 @@ type ChangelogEntry = {
 
 const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "v1.4",
+    notes: [
+      "Every player now gets a notification for every roll, even with the extension closed",
+      "The Log is stored on void-born.com, so it no longer uses up room space. It keeps the last 100 rolls",
+      "Tick \"Spend Luck (+1 die)\" before an attribute test or an ATK to spend a Luck token for an extra die. The Arbitrator's NPC sheets get \"Spend Chaos (+1 die)\" instead. The box is greyed out when there's no token to flip",
+      "After an ATK with critical hits or fails, buttons appear to roll the matching table. A failed TGH test offers the Injury Table",
+      "The catalogs show each item's price. Buy adds the item and takes the gold from your sheet",
+      "Fixed several sync, token and modifier bugs",
+    ],
+  },
+  {
     version: "v1.3",
     notes: [
-      "Added Sessions: the Arbitrator's new Session panel at the top of the Tables tab begins a session by rolling Recent Outbreak (D100) and Weather (D10, using the season the Arbitrator sets), straight from the rulebook's page 10 tables",
-      "Each player then flips a coin from the card at the top of their Sheet tab - heads, they catch the disease and the listed stat is -1 for the session (shown as \"eff.\" on the stat box and used by every roll). Their sheet itself is never changed",
-      "The Arbitrator can flip for an absent player, cure (or un-cure) anyone, reroll the weather, and end the session, which clears every disease at once. Diseased players are marked on the Roster",
-      "Added the Recent Outbreak and Weather tables to the Rules page",
+      "Added Sessions. The Arbitrator rolls the outbreak and the weather, and each player flips to see if they catch the disease (-1 to a stat for the session)",
+      "The Arbitrator can flip for absent players, cure anyone and end the session",
     ],
   },
   {
     version: "v1.2",
     notes: [
-      "Added two reference pages on void-born.com, opened from the new Rules button in the header or from the About tab: Rules (the rulebook's rules, combat steps, weapon traits, every roll table in full, the Lesser Daemon and Daemonhost, and Corruption) and Store (every Buy Gear table with prices, the Cold Market, and Daemon Traits). Both are searchable; the Store can be sorted and filtered by gold, and its weapon traits link to their rules",
-      "Added a d2 (coin flip) to the Dice Roller on the Tables tab",
-      "The weapon and wargear catalogs now come from the same rulebook data as the Store page, which fixed a few catalog entries: the Drakolithe and Psyber-Raven had each other's traits, the Heavy Flamer was missing its STR HIT, the Thrown Weapon's range now reads STR, and the Grenade and Missile Launchers are listed once per firing profile (DMG 3 and DMG 6)",
+      "Added searchable Rules and Store pages on void-born.com",
+      "Added a d2 (coin flip) to the Dice Roller",
+      "The catalogs now use the Store data, which fixed a few wrong entries",
     ],
   },
   {
     version: "v1.1",
     notes: [
-      "Added an Inventory section below Wargear on the Sheet tab (same name/quantity/description structure as Wargear, for plain carried items)",
-      "Added Equipped checkboxes and an Effects editor to Wargear — armor, fields, and shields now grant real SAV/TGH bonuses while equipped (armor and fields don't stack with each other; shields always stack on top), and items like Holy Water, Laser Sight, and Hellfire Rounds apply their HIT/ATK bonuses automatically (the latter two link to a specific ranged weapon)",
-      "Added a Scatter Direction spinner wheel to the Tables tab for blast weapons and vehicle-damage-table ejections — a static compass face with a spinning center needle, holds on the last result until you spin again",
-      "The SAV box on the Sheet tab is now auto-set from equipped armor/field/shield (plus the rare ability like Wary) instead of being a manually-typed base stat — an \"Ovr\" checkbox in Edit mode lets the Arbitrator type a manual override when needed (e.g. a custom NPC template)",
-      "Added 4 numbered sheet slots for the Arbitrator, shown as buttons above the Sheet tab — lets the Arbitrator quickly toggle between multiple NPC/enemy sheets without re-importing a JSON file for each one; importing JSON now overwrites whichever slot is currently selected, and these slots are private to the Arbitrator (never shown in the GM Roster)",
-      "Fixed a bug where the DMG box could show 0 instead of the number of successful HITs — most noticeable on a popped-out sheet, where every roll synced back from the main window was silently resetting the in-progress attack",
+      "Added Inventory, plus Equipped and Effects on Wargear. Equipped armor, fields and shields now set SAV",
+      "Added the Scatter Direction wheel",
+      "Added 4 private sheet slots for the Arbitrator",
     ],
   },
   {
     version: "v1.0",
     notes: [
-      "Added Luck & Chaos tokens (replaces the old Luck Coin) — 8 shared tokens that persist indefinitely; players spend Luck tokens (flipping them to Chaos) for ATK/Test bonuses, canceling a Critical Fail, or rerolling a Wound; the Arbitrator spends Chaos tokens (flipping them back to Luck) to force bad outcomes; a player can Burn a token permanently on a character's death, and the Arbitrator can Grant a Luck token back up to the max of 8",
-      "Renamed every \"GM\" reference in the extension to \"Arbitrator\"",
-      "Fixed a data-loss bug where importing a JSON sheet (or, in the standalone editor, loading a file / starting a new sheet) could be silently overwritten moments later by a stale auto-save left over from an edit made just before the import",
-      "Fixed JSON export — it now triggers a real file download instead of opening the raw JSON in a tab and relying on the browser's Save As, which wasn't reliably writing the file to disk",
+      "Added the shared Luck & Chaos token pool, replacing the Luck Coin",
+      "Renamed \"GM\" to \"Arbitrator\" everywhere",
+      "Fixed JSON import and export",
     ],
   },
   {
     version: "v0.9",
-    notes: [
-      "Added a per-weapon \"Extra DMG Dice / Hit\" effect (e.g. the Gnawing Daemon Weapon trait) — rolls that many additional DMG dice for every HIT that lands",
-      "Added a Charge button to the Tables tab — rolls MOV + d10/2 (rounded down) and shows your max possible Charge move",
-    ],
+    notes: ["Added extra DMG dice per hit and the Charge button"],
   },
   {
     version: "v0.8",
-    notes: [
-      "Added a simple Dice Roller to the Tables tab — tap d4/d6/d8/d10/d12/d20/d100 to build a pool, then Roll (results post to the shared Log)",
-      "Fixed weapon row column alignment on the Sheet tab when locked",
-    ],
+    notes: ["Added the Dice Roller"],
   },
   {
     version: "v0.7",
-    notes: [
-      "Added the About tab (usage guide, changelog, feedback button)",
-      "Deployed to a custom domain (void-born.com) via Cloudflare Workers",
-      "Added CORS support so the manifest loads reliably for all players",
-    ],
+    notes: ["Added this About tab and moved to void-born.com"],
   },
   {
     version: "v0.6",
-    notes: [
-      "Added JPEG export — render your sheet as an image to share outside Owlbear Rodeo",
-      "Added the Arbitrator Roster tab — view-only overview of the party",
-    ],
+    notes: ["Added JPEG export and the Arbitrator's Roster tab"],
   },
   {
     version: "v0.5",
-    notes: [
-      "Added searchable catalogs for weapons, wargear, and abilities (\"Add From Catalog\")",
-      "Automated bonus engine — abilities like Scalpel, Wary, Master Crafted, Trained, and Blast Away now apply automatically",
-      "DMG fields support formulas (e.g. \"STR+2\") evaluated at roll time",
-    ],
+    notes: ["Added the weapon, wargear and ability catalogs, with automatic ability bonuses"],
   },
   {
     version: "v0.4",
-    notes: [
-      "Added the Pop Out button — open the sheet in its own browser window",
-    ],
+    notes: ["Added Pop Out"],
   },
   {
     version: "v0.3",
-    notes: [
-      "Added the shared Log tab — every roll in the room is visible to all players",
-      "Added the Tables tab — Critical Hit/Fail, Injury, Vehicle Damage, Hallucinations, Perils of the Warp, and Corruption tables",
-      "Added the Luck Coin flip",
-    ],
+    notes: ["Added the shared Log and the Tables tab"],
   },
   {
     version: "v0.2",
-    notes: [
-      "Added combat rolling — multi-die ATK pools, D10 attribute tests, situational modifiers, and separate ATK/DMG roll steps",
-    ],
+    notes: ["Added ATK, DMG and attribute rolls"],
   },
   {
     version: "v0.1",
-    notes: [
-      "Initial character sheet — attributes, weapons, abilities & wargear, background, injuries/bonds/gold, and edit/lock mode",
-    ],
+    notes: ["First character sheet"],
   },
 ];
 
@@ -118,37 +96,37 @@ export function renderAbout(container: HTMLElement) {
 
   const intro = document.createElement("p");
   intro.textContent =
-    "This extension is your character sheet, dice roller, and shared table for Void Born games run on Owlbear Rodeo.";
+    "Your character sheet, dice and shared tables for Void Born games on Owlbear Rodeo.";
   overview.appendChild(intro);
 
   const sections: { heading: string; body: string }[] = [
     {
       heading: "Sheet",
-      body: "Your character sheet. Click an attribute box or a weapon's roll button to make a D10 test — a 0 is always a critical success, a 9 is always a critical fail. Use the Edit / Lock toggle to switch between editing fields and rolling safely without bumping something by accident.",
+      body: "Your character. Click an attribute box or a weapon's Roll button to roll a D10. A 1 is a Critical Hit and a 0 is a Critical Fail. Edit unlocks the fields; Lock keeps them safe while you roll.",
     },
     {
       heading: "Tables",
-      body: "Shared resolution tables (Critical Hit, Critical Fail, Injury, Vehicle Damage, Hallucinations, Perils of the Warp, Corruption), a Charge move calculator, the Luck & Chaos token pool, and a simple Dice Roller (d2-d20, d100) for anything off-sheet. Anyone can roll, and results post to the shared Log.",
+      body: "The roll tables, the Charge calculator, the Luck & Chaos tokens and a Dice Roller (d2 to d100). Every result goes to the Log.",
     },
     {
       heading: "Sessions",
-      body: "At the start of each session the Arbitrator presses Begin Session on the Tables tab, which rolls the outbreak and the weather. Every player then flips from the card on their Sheet tab: heads means they caught the disease and lose 1 from the listed stat until the session ends or the Arbitrator cures them.",
+      body: "The Arbitrator presses Begin Session on the Tables tab to roll the outbreak and the weather. Each player then flips on their Sheet tab. Heads means -1 to the listed stat until the session ends or they're cured.",
     },
     {
       heading: "Log",
-      body: "A live, shared history of every roll made in the room, visible to all players. The Arbitrator can clear it.",
+      body: "Every roll made in the room. Everyone sees it; the Arbitrator can clear it.",
     },
     {
       heading: "Roster",
-      body: "Arbitrator-only. A read-only overview of the connected party.",
+      body: "Arbitrator only. A read-only view of the party.",
     },
     {
       heading: "Catalogs",
-      body: "Use \"Add From Catalog\" on the Sheet tab to search and add weapons, wargear, and abilities instead of typing them by hand. Some abilities apply their bonuses automatically once added.",
+      body: "\"Add From Catalog\" on the Sheet tab lists weapons, wargear and abilities with their prices. Add is free; Buy takes the gold.",
     },
     {
       heading: "Pop Out & Export",
-      body: "Use \"Pop Out\" to open your sheet in its own browser window alongside the Owlbear Rodeo tab. You can also export your sheet as a JPEG to share outside the game.",
+      body: "Pop Out opens your sheet in its own window. Export saves it as a JPEG.",
     },
   ];
 

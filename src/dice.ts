@@ -12,7 +12,6 @@ export function rollD10(): number {
   return rollDie(10);
 }
 
-/** Rolls a D100 as two D10s (tens, units), matching tabletop percentile convention. */
 // 16-point compass, clockwise from N. Used for blast scatter and events
 // like a vehicle-damage-table ejection that need a random direction.
 export const COMPASS_DIRECTIONS = [
@@ -42,11 +41,9 @@ export function buildDirectionLogEntry(playerName: string, result: DirectionResu
   };
 }
 
+/** Rolls a D100 (00-99) as two D10s (tens, units), matching tabletop percentile convention. */
 export function rollD100(): number {
-  const tens = rollD10();
-  const units = rollD10();
-  const result = tens * 10 + units;
-  return result === 100 ? 0 : result;
+  return rollD10() * 10 + rollD10();
 }
 
 export interface TestResult {
@@ -204,7 +201,15 @@ export function buildAttackLogEntry(
   else outcome = "fail";
 
   const hitWord = result.hits === 1 ? "hit" : "hits";
-  const critNote = result.crits > 0 ? ` (${result.crits} critical)` : "";
+  // A 0 is always a Critical Fail, even when other dice hit, so it's called
+  // out in the detail rather than only when the whole attack missed (B10).
+  const notes: string[] = [];
+  if (result.crits > 0) notes.push(`${result.crits} critical`);
+  const critFails = result.dice.filter((d) => d.outcome === "crit-fail").length;
+  if (critFails > 0) notes.push(`${critFails} critical fail`);
+  const rerolls = result.dice.filter((d) => d.rerolledFrom !== undefined).map((d) => `${d.rerolledFrom}→${d.value}`);
+  if (rerolls.length > 0) notes.push(`rerolled ${rerolls.join(", ")}`);
+  const critNote = notes.length > 0 ? ` (${notes.join("; ")})` : "";
 
   return {
     id: makeLogId(),

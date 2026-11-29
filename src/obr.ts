@@ -2,28 +2,23 @@ import OBR from "@owlbear-rodeo/sdk";
 import type { Player } from "@owlbear-rodeo/sdk";
 import type { CharacterSheet, DiseaseFlip, RollLogEntry, SessionState, TokenPool, TokenType } from "./types";
 import { emptySheet, emptyAbilityEffects, emptyWargearEffects, defaultTokenPool, defaultSessionState, MAX_TOKENS, makeId } from "./types";
-import type { ResultPayload } from "./ui/result";
 import { packSheet, hydrateStoredSheet } from "./sheetCodec";
 import { fetchGmSheet, putGmSheet } from "./gmStore";
 
 const ID = "com.madisonmetro.voidborn";
 const SHEET_PREFIX = `${ID}/sheet/`; // sheets live in ROOM metadata, one key per player id
 const LEGACY_SHEET_KEY = `${ID}/sheet`; // old player-metadata location, pre-migration
-const LOG_KEY = `${ID}/log`;
+const LOG_KEY = `${ID}/log`; // pre-v1.4 log location; moved to the server on first load
 const TOKEN_POOL_KEY = `${ID}/tokens`;
 const GM_ACTIVE_SLOT_PREFIX = `${ID}/gmActiveSlot/`; // which of the 4 slots an Arbitrator last had open
-const ROLL_CHANNEL = `${ID}/roll-toast`;
+export const ROLL_CHANNEL = `${ID}/roll-toast`;
 const SESSION_KEY = `${ID}/session`; // the Arbitrator's session record (outbreak, weather, season)
 const DISEASE_PREFIX = `${ID}/disease/`; // one key per player id: their coin flip for the current outbreak
-const MAX_LOG_ENTRIES = 30;
-// The log also shares the room's ~16kB cap, so it's capped by size as well
-// as by count - long table-result rolls drop the oldest entries sooner.
-const MAX_LOG_BYTES = 4 * 1024;
 export const GM_SLOT_COUNT = 4;
 
-// Owlbear room metadata has a documented 16kB TOTAL cap, shared by the Log,
-// the Token Pool, and every party member's sheet combined. Warn well before
-// that hard limit so a heavily-loaded party doesn't find out via a failed
+// Owlbear room metadata has a documented 16kB TOTAL cap, shared by the
+// Token Pool, the session record and every party member's sheet combined.
+// Warn well before that hard limit so a heavily-loaded party doesn't find out via a failed
 // or truncated save.
 const ROOM_METADATA_WARN_BYTES = 14 * 1024;
 const ROOM_METADATA_CAP_BYTES = 16 * 1024;
@@ -107,7 +102,7 @@ export function gmSlotStorageId(gmPlayerId: string, slot: number): string {
 }
 
 /** Arbitrator slot sheets are stored by the Worker (see gmStore.ts), not in room metadata. */
-function isGmSlotId(storageId: string): boolean {
+export function isGmSlotId(storageId: string): boolean {
   return /::gmSlot\d+$/.test(storageId);
 }
 
@@ -381,28 +376,67 @@ export function onRoomMetadataChange(callback: () => void) {
   return OBR.room.onMetadataChange(() => callback());
 }
 
-export async function loadLog(): Promise<RollLogEntry[]> {
-  const metadata = await OBR.room.getMetadata();
-  const stored = metadata[LOG_KEY] as RollLogEntry[] | undefined;
-  return stored ?? [];
+// ---- Shared roll log ------------------------------------------------------
+//
+// Stored by the Worker (/api/log, one row per roll), not in room metadata:
+// appends from two players rolling at once can't overwrite each other, and
+// the log no longer uses room space that player sheets need. Every roll is
+// also broadcast on ROLL_CHANNEL (with the whole entry), which is how open
+// popovers add it to their log and how the background page shows the
+// notification - so the server is only read when a popover opens.
+
+const LOG_ENDPOINT = "/api/log";
+export const LOG_SHOWN = 100;
+
+async function logRequest(method: string, body?: unknown, query = ""): Promise<any> {
+  const res = await fetch(`${LOG_ENDPOINT}${query}`, {
+    method,
+    cache: "no-store",
+    headers: body ? { "Content-Type": "application/json" } : undefined,
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data?.error ?? `Log server error (HTTP ${res.status})`);
+  return data;
 }
 
-export async function pushLogEntry(entry: RollLogEntry): Promise<void> {
-  const current = await loadLog();
-  const next = [...current, entry].slice(-MAX_LOG_ENTRIES);
-  while (next.length > 1 && byteSize(next) > MAX_LOG_BYTES) next.shift();
-  await OBR.room.setMetadata({ [LOG_KEY]: next });
+/**
+ * Loads the room's log. The first time a room loads under v1.4 its old
+ * room-metadata log is copied to the server (ids make this safe to repeat)
+ * and removed from room metadata.
+ */
+export async function loadLog(): Promise<RollLogEntry[]> {
+  const roomId = OBR.room.id;
+  const metadata = await OBR.room.getMetadata();
+  const legacy = metadata[LOG_KEY] as RollLogEntry[] | undefined;
+  if (Array.isArray(legacy)) {
+    try {
+      if (legacy.length > 0) await logRequest("POST", { room: roomId, entries: legacy.slice(-50) });
+      await OBR.room.setMetadata({ [LOG_KEY]: undefined });
+    } catch (err) {
+      console.error("[VoidBorn/obr] Moving the old room log to the server failed (will retry next load):", err);
+    }
+  }
+  const data = await logRequest("GET", undefined, `?room=${encodeURIComponent(roomId)}`);
+  return (data.entries ?? []) as RollLogEntry[];
+}
+
+/** Saves a roll to the server log. Throws on failure (the caller reports it). */
+export async function saveLogEntry(entry: RollLogEntry): Promise<void> {
+  await logRequest("POST", { room: OBR.room.id, entry });
 }
 
 export async function clearLog(): Promise<void> {
-  await OBR.room.setMetadata({ [LOG_KEY]: [] });
+  await logRequest("DELETE", undefined, `?room=${encodeURIComponent(OBR.room.id)}`);
+  await OBR.broadcast.sendMessage(ROLL_CHANNEL, { kind: "log-cleared" } satisfies RollChannelMessage, {
+    destination: "ALL",
+  });
 }
 
-export function onLogChange(callback: (log: RollLogEntry[]) => void) {
-  return OBR.room.onMetadataChange((metadata) => {
-    const stored = metadata[LOG_KEY] as RollLogEntry[] | undefined;
-    callback(stored ?? []);
-  });
+/** Adds an entry to a log array: no duplicates (by id), oldest first, at most LOG_SHOWN. */
+export function mergeLogEntry(log: RollLogEntry[], entry: RollLogEntry): RollLogEntry[] {
+  if (log.some((e) => e.id === entry.id)) return log;
+  return [...log, entry].sort((a, b) => a.timestamp - b.timestamp).slice(-LOG_SHOWN);
 }
 
 // ---- Luck & Chaos token pool (shared, room-wide, persists indefinitely) --
@@ -413,25 +447,44 @@ export async function loadTokenPool(): Promise<TokenPool> {
   return stored ?? defaultTokenPool();
 }
 
-/** Flips a single token in place: Luck -> Chaos when a player spends it, Chaos -> Luck when the Arbitrator spends it. */
-export async function flipToken(index: number, to: TokenType): Promise<void> {
+/**
+ * Index of a token of `type` in the pool as it is right now, preferring
+ * `preferred` (the one that was tapped). Tokens of one type are
+ * interchangeable, but the pool can change between the tap and the write
+ * (someone else spends or burns one), so the index alone can't be trusted
+ * to still point at the right type (B8). -1 if none of that type is left.
+ */
+function tokenIndexOfType(tokens: TokenType[], type: TokenType, preferred = -1): number {
+  if (tokens[preferred] === type) return preferred;
+  return tokens.indexOf(type);
+}
+
+/**
+ * Flips one token: Luck -> Chaos when a player spends it, Chaos -> Luck when
+ * the Arbitrator spends it. Returns false if there was no token of the
+ * `from` type left to flip.
+ */
+export async function flipToken(preferredIndex: number, from: TokenType, to: TokenType): Promise<boolean> {
   const current = await loadTokenPool();
-  if (current.tokens[index] === undefined || current.tokens[index] === to) return;
+  const index = tokenIndexOfType(current.tokens, from, preferredIndex);
+  if (index < 0) return false;
   const next: TokenPool = {
     tokens: current.tokens.map((t, i) => (i === index ? to : t)),
   };
   await OBR.room.setMetadata({ [TOKEN_POOL_KEY]: next });
+  return true;
 }
 
 /**
- * Permanently removes one token from the pool (a character's death). Returns
- * the type that was burned so it can be logged, or null if the index was
- * already gone (e.g. someone else burned it first).
+ * Permanently removes one token of the tapped type from the pool (a
+ * character's death). Returns the type burned so it can be logged, or null
+ * if none of that type is left (e.g. someone else spent or burned it first).
  */
-export async function burnToken(index: number): Promise<TokenType | null> {
+export async function burnToken(preferredIndex: number, type: TokenType): Promise<TokenType | null> {
   const current = await loadTokenPool();
+  const index = tokenIndexOfType(current.tokens, type, preferredIndex);
+  if (index < 0) return null;
   const burned = current.tokens[index];
-  if (burned === undefined) return null;
   const next: TokenPool = {
     tokens: current.tokens.filter((_, i) => i !== index),
   };
@@ -490,22 +543,31 @@ export function onPartyChange(callback: (members: PartyMember[]) => void) {
   });
 }
 
-/** Broadcasts a roll result toast to every connected player (including yourself). */
-export async function broadcastRollResult(payload: ResultPayload): Promise<void> {
-  await OBR.broadcast.sendMessage(ROLL_CHANNEL, payload, { destination: "ALL" });
+/**
+ * Messages on the roll channel. Every roll goes to everyone in the room
+ * (including the roller): the background page shows it as a notification,
+ * and open popovers add it to their log.
+ */
+export type RollChannelMessage = { kind: "roll"; entry: RollLogEntry } | { kind: "log-cleared" };
+
+export async function broadcastRoll(entry: RollLogEntry): Promise<void> {
+  await OBR.broadcast.sendMessage(ROLL_CHANNEL, { kind: "roll", entry } satisfies RollChannelMessage, {
+    destination: "ALL",
+  });
 }
 
-export function onRollResultBroadcast(callback: (payload: ResultPayload) => void) {
+export function onRollChannel(callback: (message: RollChannelMessage) => void) {
   return OBR.broadcast.onMessage(ROLL_CHANNEL, (event) => {
-    callback(event.data as ResultPayload);
+    const data = event.data as RollChannelMessage | undefined;
+    if (data && (data.kind === "roll" || data.kind === "log-cleared")) callback(data);
   });
 }
 
 /**
  * Shows a native Owlbear Rodeo notification, rendered by Owlbear's own UI
  * (not our iframe), so it appears over the main room view rather than inside
- * our popover. Only reaches players who currently have this extension's
- * popover open, since that's what runs the code that receives the broadcast.
+ * our popover. Roll notifications come from the background page
+ * (background.ts), which runs for everyone whether or not the popover is open.
  */
 export function showNativeNotification(
   message: string,

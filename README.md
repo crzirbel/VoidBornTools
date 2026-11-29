@@ -1,152 +1,114 @@
-# Void Born Tools — Owlbear Rodeo Extension
+# Void Born Tools: Owlbear Rodeo extension
 
-A character sheet, dice roller, and Arbitrator resolution-table tool for the **Void Born**
-(Departmento Colonia) tabletop RPG, built as an [Owlbear Rodeo](https://www.owlbear.rodeo/) extension.
+A character sheet, dice roller and set of roll tables for the **Void Born**
+(Departmento Colonia) tabletop RPG, built as an
+[Owlbear Rodeo](https://www.owlbear.rodeo/) extension.
 
-Current version: **v1.3**
+Current version: **v1.4**
 
-## Patch changelog (v1.0.1 - v1.1.2)
+## Version history
 
-These point releases aren't shown in the in-app About tab (which covers
-feature-level milestones only) but are recorded here for reference:
+The About tab lists feature releases only. This list has every release.
 
-- **v1.0.1** — Sheet saves now retry and verify the write landed, with a
-  visible on-screen error on failure instead of failing silently. Added a
-  local backup safety net (mirrors every successful save to this browser;
-  offers one-click recovery if a blank sheet loads while a real backup
-  exists). Replaced the Luck & Chaos Tables-tab summary with the full house
-  rules text behind a "Rules" toggle.
-- **v1.0.2** — Fixed a stale-echo bug: `OBR.player.onChange` fires on any
-  change to your player object (e.g. selecting a token in the scene), not
-  just our own saves, so a stale snapshot could silently overwrite a more
-  recent edit that hadn't finished saving yet. Sheets are now stamped with a
-  save timestamp and a stale snapshot can never overwrite newer local data.
-- **v1.0.3** — Found the actual root cause of the sheet-wipe bug: sheets
-  were stored in Owlbear's player metadata, which turned out not to
-  reliably survive a page reload even though saves reported success. Sheets
-  now live in room metadata (the same storage the Log and Token Pool
-  already used, which never had this problem), keyed per player so one
-  player's save can't collide with another's. Also fixed a bug in the local
-  backup safety net where the default sheet name ("New Colonist") was
-  incorrectly treated as real data, which could overwrite a good backup
-  with a blank one.
-- **v1.0.4** — Removed the "Max Charge Move" line from the Charge tool.
-  Made the Luck & Chaos "Rules" and "Burn Token" buttons the same size and
-  lined them up in a row.
-- **v1.0.5** — Found a deeper root cause of the sheet-wipe bug, confirmed by
-  reading the Owlbear SDK's own source: a "verified" save only confirms the
-  local Owlbear tab accepted the write, not that it durably reached the
-  server, so a reload shortly after an edit could come back with an older
-  (but not blank) sheet that the old blank-only recovery check never caught
-  - silently reverting recent work and then overwriting the local backup
-  with that stale data too. Loading a sheet now compares timestamps and
-  keeps whichever of Owlbear's copy or the local backup is actually newer,
-  self-healing Owlbear's copy if local wins. Local backups are now scoped
-  per player (previously one shared backup slot per browser). Added a
-  warning (console + one-time in-room notice) if a room's combined saved
-  data is approaching Owlbear's ~16kB room metadata limit.
-- **v1.1.1** — Fixed rolls, token flips and sheet saves failing once a room
-  filled Owlbear's ~16kB shared room storage (#13, #14). The Arbitrator's
-  four slot sheets now live in the site's own database (Cloudflare D1, via
-  the Worker) instead of room metadata; existing slots move over
-  automatically the first time the Arbitrator opens them, and the room copy
-  is deleted once the move succeeds. Player sheets are stored in a compact
-  form (defaults and unedited catalog descriptions left out, restored on
-  load) - roughly a third of their previous size. The Log is now also capped
-  at ~4kB. A failed Log/token/sheet write now shows an error that says when
-  the room's storage is full, and a roll's result pop-up still reaches
-  everyone even if its Log entry couldn't be saved. Fixed text sitting high
-  and clipping in sheet boxes, and "STR"/"PRS"/"Ranged" being cut off in the
-  weapon dropdowns (#15) - Special Elite is now self-hosted with corrected
-  line metrics.
-- **v1.1.2** — Fixed the pop-out window redrawing the sheet after every
-  save, which knocked you out of the field you were typing in. Switching
-  Arbitrator slots now saves an edit made just before the switch to the
-  slot it was made in (it used to be dropped), a save that finishes after a
-  switch can no longer put the old slot's sheet or name on the new slot,
-  and clicking slots quickly can't show the wrong slot's sheet. The "Restore
-  Local Backup" banner now only applies to the slot it was found for. TGH
-  tests, and weapons that use TGH for HIT or DMG, now include equipped TGH
-  bonuses (e.g. Storm Shield), matching the "eff." value shown. DMG formulas
-  with spaces ("STR - 1") now read the minus sign correctly. The feedback
-  form now caps field lengths on the server, stops @names from notifying
-  GitHub users, and limits submissions (5 per hour per person, 30 per day
-  overall). Pop-out window messages are restricted to this site. The JPEG
-  export library now loads only when you export, so the popover opens
-  faster.
+- **v1.4**: Roll notifications come from a background page, so every player
+  sees every roll even with the popover closed. The Log moved out of room
+  metadata into D1 (`/api/log`); it keeps the last 100 rolls, and an old room
+  log moves over on first load. Added "Spend Luck (+1 die)" on attribute
+  tests and ATK rolls ("Spend Chaos" on the Arbitrator's NPC sheets), one-tap Critical Hit / Critical Fail / Injury table
+  rolls after a roll that calls for them, and catalog prices with a Buy
+  button. Fixes: the pop-out now redraws after saves and remote changes,
+  Laser Sight no longer counts twice, token flips and burns always use the
+  right token type, attack logs show critical fails and rerolls, unlinked
+  weapons clear from wargear, and a blank-sheet check that missed edited
+  defaults.
+- **v1.3**: Added Sessions. The Arbitrator rolls Recent Outbreak and Weather;
+  each player flips to see if they catch the disease (-1 to a stat for the
+  session). The Arbitrator can flip for absent players, cure and end the
+  session.
+- **v1.2**: Added the Rules and Store pages on void-born.com, and a d2 in the
+  Dice Roller. The catalogs now come from the Store data, which fixed a few
+  wrong entries.
+- **v1.1.2**: Fixed the pop-out losing your place while typing, edits lost
+  when switching Arbitrator slots, TGH bonuses missing from TGH rolls, and
+  DMG formulas with spaces. The feedback form now caps field lengths and
+  rate-limits submissions.
+- **v1.1.1**: Fixed rolls and saves failing once a room hit Owlbear's ~16kB
+  storage cap (#13, #14). Arbitrator slots moved to D1 and player sheets are
+  stored compactly. Fixed clipped text in sheet boxes (#15).
+- **v1.1**: Added Inventory, equippable wargear with effects, automatic SAV,
+  the Scatter Direction wheel and 4 Arbitrator sheet slots.
+- **v1.0.5**: Loading a sheet now keeps whichever copy is newer, Owlbear's or
+  the local backup. Local backups are per player. Added a warning when room
+  storage gets close to full.
+- **v1.0.4**: Tidied the Charge tool and the Luck & Chaos buttons.
+- **v1.0.3**: Moved sheets from player metadata (which didn't reliably
+  survive a reload) to room metadata.
+- **v1.0.2**: An old snapshot can no longer overwrite a newer edit.
+- **v1.0.1**: Saves retry and report failures. Added the local backup and
+  the full Luck & Chaos rules text.
+- **v1.0**: Added the Luck & Chaos token pool. Renamed GM to Arbitrator.
+  Fixed JSON import and export.
+- **v0.1 to v0.9**: The sheet, rolls, Log, Tables, Pop Out, catalogs, JPEG
+  export, Roster, About tab, Dice Roller and Charge button.
 
 ## Features
 
-- **Sheet tab** — editable MOV/STR/AGL/TGH/INT/WIL/PRS/SAV/FGT, weapons list with
-  ATK/HIT/DMG rolling, abilities & wargear, background fields, injuries/bonds/gold,
-  and edit/lock mode. Click an attribute box or a weapon's roll button to make a
-  D10 test (0 is always a critical success, 9 is always a critical fail).
-  Weapon DMG fields support formulas (e.g. `STR+2`) evaluated at roll time.
-  Per-weapon Effects (ATK/HIT/DMG bonuses, Extra DMG Dice per HIT for traits
-  like Gnawing) are available behind a "+ Effects" toggle on any weapon.
-- **Tables tab** — one-click rolls on Critical Hit, Critical Fail, Injury, Vehicle
-  Damage, Hallucinations, Perils of the Warp, and Corruption, a Charge move
-  calculator (MOV + d10/2), the Luck & Chaos token pool (8 shared tokens that
-  persist indefinitely, with Burn and Grant), and a simple Dice Roller
-  (d2/d4/d6/d8/d10/d12/d20/d100 pool, roll, reset). Anyone (player or Arbitrator)
-  can roll.
-- **Log tab** — a shared, live-updating roll log visible to everyone in the room,
-  capped at the most recent 30 rolls.
-- **Roster tab** (Arbitrator only) — a read-only overview of the connected party.
-- **About tab** — an in-app usage guide, version change log, and a feedback
-  button.
-- **Catalogs** — searchable "Add From Catalog" pickers for weapons, wargear, and
-  abilities, so you don't have to type them in by hand.
-- **Automated ability bonuses** — select abilities (Scalpel, Wary, Master Crafted,
-  Trained, Blast Away) apply their mechanical bonus automatically once added to
-  a sheet.
-- **Pop Out** — opens the sheet in its own browser window alongside the Owlbear
-  Rodeo tab, via a `postMessage` bridge (the Owlbear SDK only works inside the
-  embedded iframe, so the pop-out relays actions back to the embedded window).
-- **JPEG export** — renders your sheet as an image and opens it in a new tab for
-  saving or sharing outside Owlbear Rodeo.
-- **JSON export/import** — back up or transfer a sheet as a `.json` file. Export
-  triggers a real file download from a new tab (needed since Owlbear's iframe
-  silently blocks `<a download>`); import replaces the current sheet.
-- **Standalone sheet editor** (`/editor.html`) — an offline page (not connected
-  to Owlbear Rodeo) for loading, editing, and re-saving a player's exported
-  JSON sheet outside a live session.
-- **Sessions** — the Arbitrator's Session panel (top of the Tables tab) begins a
-  session by rolling Recent Outbreak (D100) and Weather (D10 for the chosen
-  season) from the rulebook's page 10 tables (`src/data/town.ts`). Each player
-  flips a coin from the card on their Sheet tab; heads catches the disease, a
-  -1 to one stat for the session. The -1 is never written into the sheet: the
-  session record (`…/session`) and each player's flip (`…/disease/<playerId>`)
-  live in room metadata, and every client applies them as a temporary
-  modifier (`setConditionModifiers` in `combat.ts`), so ending the session or
-  a cure restores every sheet at once. The Arbitrator can flip for absent
-  players, cure, reroll the weather and end the session; the Roster marks
-  diseased players. The Arbitrator's NPC slots never catch it.
-- **Rules & Store pages** (`/rules`, `/store` on void-born.com) — plain web
-  pages, outside Owlbear, transcribed verbatim from the rulebook (pages 10 and 12-19).
-  Rules: attributes, actions, combat, weapon traits, every roll table in full,
-  the Lesser Daemon and Daemonhost, and Corruption, with a contents sidebar,
-  search, section links and local Roll buttons. The PDF's Luck Coins box is
-  replaced by the Luck & Chaos token rules. Store: every Buy Gear table and the
-  Cold Market, sortable, searchable and filterable by max gold, with weapon
-  traits linking to their rules. Opened from the Rules button in the popover
-  header or the About tab. Public but unlisted: `noindex` via a meta tag and an
-  `X-Robots-Tag` header in `public/_headers`.
-- **Feedback button** — submits a bug report or suggestion straight to this
-  repo's GitHub Issues via a Cloudflare Worker API route (`/api/*`), with a
-  honeypot spam guard.
+- **Sheet tab**: attributes, weapons, abilities, wargear, inventory,
+  background, injuries, bonds and gold, with Edit and Lock modes. Click an
+  attribute box or a weapon's Roll button to roll a D10. A 1 is a Critical
+  Hit and a 0 is a Critical Fail. DMG fields take formulas such as `STR+2`.
+  Each weapon has optional Effects (ATK/HIT/DMG bonuses, extra DMG dice per
+  hit).
+- **Luck and Chaos on rolls**: tick "Spend Luck (+1 die)" before an attribute
+  test or an ATK. It flips one Luck token to Chaos and adds a die. On the
+  Arbitrator's NPC sheets the box is "Spend Chaos (+1 die)" and flips Chaos to
+  Luck. The box is greyed out when no token of that type is left, and the
+  extra die is only added once the flip has gone through (the pop-out waits
+  for the main window to confirm it).
+- **Follow-up rolls**: after an ATK with critical hits or fails, buttons
+  appear under the weapon to roll the matching table, once per critical. A
+  failed TGH test offers the Injury Table.
+- **Tables tab**: Critical Hit, Critical Fail, Injury, Vehicle Damage,
+  Hallucinations, Perils of the Warp and Corruption tables, the Charge
+  calculator, the Luck & Chaos token pool (8 shared tokens, with Burn and
+  Grant) and a Dice Roller (d2 to d100).
+- **Sessions**: the Arbitrator's Session panel rolls Recent Outbreak (D100)
+  and Weather (D10 for the season) from page 10 of the rulebook. Each player
+  flips a coin; heads gives -1 to one stat for the session. The sheet itself
+  never changes: the session (`…/session`) and each flip
+  (`…/disease/<playerId>`) live in room metadata and every client applies
+  them as a temporary modifier (`setConditionModifiers` in `combat.ts`).
+  The Arbitrator's NPC slots never catch it.
+- **Log tab**: every roll in the room, newest last. The Arbitrator can clear
+  it.
+- **Notifications**: `background.html` loads for every player while the
+  extension is enabled and shows each roll as an Owlbear notification.
+- **Roster tab** (Arbitrator only): a read-only view of the party.
+- **Catalogs**: "Add From Catalog" for weapons, wargear and abilities.
+  Weapons and wargear show their price. Add is free; Buy also takes the gold,
+  and is disabled if you can't afford it. Some abilities (Scalpel, Wary,
+  Master Crafted, Trained, Blast Away) apply their bonus automatically.
+- **Pop Out**: opens the sheet in its own window. The Owlbear SDK only runs in
+  the embedded iframe, so the pop-out relays actions back to it with
+  `postMessage`.
+- **JPEG and JSON export, JSON import**: back up, share or move a sheet.
+- **Standalone editor** (`/editor.html`): edit an exported JSON sheet outside
+  Owlbear.
+- **Rules and Store pages** (`/rules`, `/store`): the rulebook's pages 10 and
+  12 to 19, word for word, with search. The PDF's Luck Coins box is replaced
+  by the Luck & Chaos token rules. The Store can be sorted and filtered by
+  gold. Both pages are public but unlisted (`noindex`).
+- **Feedback button**: files a GitHub issue through the Worker (`/api/*`).
 
-Player character sheets, the roll log, and the Luck & Chaos token pool are
-stored in shared room metadata (keyed per player for sheets, so one
-player's save can't collide with another's). Room metadata has a documented
-16kB total cap shared across everything an extension stores there, so
-sheets are stored in a compact form (`sheetCodec.ts`) and the log is capped
-by size. The Arbitrator's four slot sheets are stored separately in a
-Cloudflare D1 database behind the Worker (`/api/gm-sheet`), keyed by room,
-so they don't count toward that cap. Sheets previously lived in Owlbear's
-player metadata, which turned out not to reliably survive a page reload
-despite saves reporting success; `obr.ts` still checks that old location
-once as a fallback and carries any legacy data forward automatically.
+### Where data lives
+
+Player sheets, the Luck & Chaos pool and the session record are in room
+metadata, which has a 16kB cap for everything combined. Sheets are stored
+compactly (`sheetCodec.ts`) to fit. The Arbitrator's four slots
+(`/api/gm-sheet`) and the Log (`/api/log`) are in a Cloudflare D1 database
+behind the Worker, keyed by room, so they don't count toward the cap.
+`obr.ts` still checks the old player-metadata and room-log locations once and
+moves anything it finds.
 
 ## Local development
 
@@ -156,7 +118,7 @@ npm run dev
 ```
 
 This opens a normal dev server, but the app checks `OBR.isAvailable` and will show
-a placeholder outside of Owlbear Rodeo — see below for testing inside a real room.
+a placeholder outside of Owlbear Rodeo, see below to test inside a real room.
 
 To test inside Owlbear Rodeo while developing, run `npm run dev`, then in Owlbear
 Rodeo add a custom extension pointing at your local dev server's manifest, e.g.
@@ -173,8 +135,8 @@ Outputs a static site to `dist/`.
 ## Deploying
 
 This project deploys to **Cloudflare Workers** (static assets), connected
-directly to this GitHub repo — every push to `main` triggers an automatic
-build and deploy, no GitHub Actions workflow needed.
+directly to this GitHub repo, every push to `main` triggers an automatic
+build and deploy. There is no GitHub Actions workflow.
 
 Config lives in `wrangler.jsonc` at the project root:
 
@@ -194,9 +156,9 @@ Config lives in `wrangler.jsonc` at the project root:
 }
 ```
 
-The D1 database (Arbitrator slot sheets) is created once with
+The D1 database (Arbitrator slots and the Log) is created once with
 `npx wrangler d1 create voidborn`; paste the id it prints into
-`wrangler.jsonc`. The Worker creates its table on first use.
+`wrangler.jsonc`. The Worker creates its tables on first use.
 
 Build command: `npm run build`
 Deploy command: `npx wrangler deploy`
@@ -219,7 +181,7 @@ https://void-born.com/manifest.json
 
 ```
 public/
-  manifest.json        # Extension manifest (name, action, embed URL)
+  manifest.json        # Extension manifest (action, background page)
   icon.svg              # Action bar icon
   icons/                 # Luck/Chaos token artwork (Aquila, Chaos Star)
   fonts/                  # Self-hosted Special Elite (Apache 2.0) with its license
@@ -227,23 +189,26 @@ public/
                          # noindex for /rules and /store
 wrangler.jsonc          # Cloudflare Workers static assets config
 index.html              # Popover entry point (loaded in the OBR iframe)
+background.html         # Background page entry point
 editor.html             # Standalone offline sheet editor entry point
 feedback.html           # Standalone feedback form entry point
 rules.html              # /rules reference page entry point
 store.html              # /store reference page entry point
 src/
   main.ts                # App bootstrap, tab routing, OBR <-> popout bridge
+  background.ts          # Background page: roll notifications for everyone
+  notify.ts              # Roll notification text
   editor.ts               # Standalone offline sheet editor
   feedback.ts              # Standalone feedback form -> GitHub Issues
   api-worker.ts             # Cloudflare Worker: feedback-to-GitHub-Issues API,
-                             # Arbitrator slot-sheet storage (D1)
+                             # Arbitrator slot sheets and the roll Log (D1)
   gmStore.ts                 # Client for the Worker's Arbitrator slot-sheet API
   sheetCodec.ts              # Compact sheet encoding for room metadata
   types.ts                  # CharacterSheet / RollLogEntry / TokenPool types
   dice.ts                    # Dice rolling + table lookup + log-entry builders
   session.ts                 # Session rolls, coin flip, disease -> stat modifier
   combat.ts                   # ATK/HIT/DMG resolution, weapon bonus math
-  obr.ts                       # OBR SDK wrapper (player/room metadata sync)
+  obr.ts                       # OBR SDK wrapper (room metadata, broadcast, Log API)
   export.ts                     # JPEG sheet export (html2canvas)
   jsonio.ts                      # JSON sheet export/import
   data/
@@ -274,16 +239,13 @@ src/
   style.css
 ```
 
-## Notes / known limitations
+## Notes and known limitations
 
-- Arbitrator live-editing of *other players'* sheets isn't exposed in the UI.
-  Note this is now an app-level choice rather than an Owlbear permission
-  restriction: since sheets moved to shared room metadata, any connected
-  client is technically capable of writing any player's sheet key. The app
-  itself only ever writes the current player's own key.
-- The Corruption table's roll `10` isn't covered in the source rulebook (it lists
-  `00-09` then jumps to `11-13`); it's folded into "Psychic Awakening" in
-  `src/data/tables.ts` — change that if you'd rather it land elsewhere. The
-  /rules page prints the range as `00-09`, with a footnote.
-- The Injury Table prints Warp Tainted as `55-54`; the data and the /rules page
-  use `54-55`.
+- The UI doesn't let the Arbitrator edit other players' sheets. That's an
+  app choice: any client could write any sheet key in room metadata, but the
+  app only writes your own.
+- The rulebook's Corruption table skips roll `10` (`00-09`, then `11-13`). The
+  app counts it as Psychic Awakening (`src/data/tables.ts`). The /rules page
+  prints `00-09` with a footnote.
+- The Injury Table prints Warp Tainted as `55-54`. The app and /rules use
+  `54-55`.

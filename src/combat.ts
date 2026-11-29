@@ -243,9 +243,25 @@ export function modifiersForKind(kind: WeaponKind): SituationalModifier[] {
   return kind === "melee" ? FIGHT_MODIFIERS : SHOOT_MODIFIERS;
 }
 
+/**
+ * The situational modifiers to offer for one weapon. The Laser Sight box is
+ * left out when an equipped Laser Sight (or any linked ranged HIT bonus) is
+ * already attached to this weapon - that +1 is applied automatically, and
+ * ticking the box too would count it twice (B7).
+ */
+export function modifiersForWeapon(sheet: CharacterSheet, weapon: Weapon): SituationalModifier[] {
+  const list = modifiersForKind(weapon.kind);
+  if (weapon.kind === "ranged" && wargearBonusForWeapon(sheet, weapon).hitBonus > 0) {
+    return list.filter((m) => m.label !== "Laser Sight");
+  }
+  return list;
+}
+
 export interface AttackDie {
   value: number;
   outcome: "hit" | "crit-hit" | "fail" | "crit-fail";
+  /** Set when this die replaced a rerolled 0 (Trained): the 0 it replaced. */
+  rerolledFrom?: number;
 }
 
 export interface AttackResult {
@@ -282,7 +298,7 @@ export function rollAttack(
   let dice: AttackDie[] = Array.from({ length: Math.max(1, numDice) }, () => classify(rollD10()));
 
   if (rerollCritFailOnce) {
-    dice = dice.map((d) => (d.outcome === "crit-fail" ? classify(rollD10()) : d));
+    dice = dice.map((d) => (d.outcome === "crit-fail" ? { ...classify(rollD10()), rerolledFrom: d.value } : d));
   }
 
   const hits = dice.filter((d) => d.outcome === "hit" || d.outcome === "crit-hit").length;

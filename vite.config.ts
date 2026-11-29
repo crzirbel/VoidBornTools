@@ -15,6 +15,7 @@ export default defineConfig({
         editor: resolve(import.meta.dirname, "editor.html"),
         feedback: resolve(import.meta.dirname, "feedback.html"),
         rules: resolve(import.meta.dirname, "rules.html"),
+        background: resolve(import.meta.dirname, "background.html"),
         store: resolve(import.meta.dirname, "store.html"),
       },
     },

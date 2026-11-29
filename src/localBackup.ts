@@ -1,4 +1,5 @@
 import type { CharacterSheet } from "./types";
+import { emptySheet } from "./types";
 
 const KEY_PREFIX = "voidborn-tools:sheet-backup:";
 // Pre-v1.0.5 key, written before backups were scoped per player. Only ever
@@ -11,22 +12,28 @@ function keyFor(playerId: string): string {
 }
 
 /**
- * A sheet with no name, no weapons/abilities/wargear, and no background
- * fields filled in - i.e. indistinguishable from a brand-new, never-touched
- * character. Used to decide whether a loaded sheet looks like real data or
- * looks like something went wrong.
+ * A sheet indistinguishable from a brand-new, never-touched character: every
+ * field still at its emptySheet() default (a blank name counts as the
+ * default). Used to decide whether a loaded sheet looks like real data or
+ * looks like something went wrong. Any edit at all - a stat, gold, an
+ * inventory item, injuries, bonds - makes it real data (B11; this used to
+ * look at the name, background and three lists only).
  */
 export function isSheetBlank(sheet: CharacterSheet): boolean {
-  return (
-    (!sheet.name.trim() || sheet.name.trim() === "New Colonist") &&
-    !sheet.handle.trim() &&
-    !sheet.species.trim() &&
-    !sheet.trait.trim() &&
-    !sheet.past.trim() &&
-    sheet.weapons.length === 0 &&
-    sheet.abilities.length === 0 &&
-    sheet.wargear.length === 0
-  );
+  const defaults = emptySheet() as unknown as Record<string, unknown>;
+  for (const [key, value] of Object.entries(sheet)) {
+    if (key === "updatedAt") continue;
+    const fallback = defaults[key];
+    if (Array.isArray(value)) {
+      if (value.length > 0) return false;
+    } else if (typeof value === "string") {
+      const v = value.trim();
+      if (v && v !== String(fallback ?? "").trim()) return false;
+    } else if (value !== undefined && value !== fallback) {
+      return false;
+    }
+  }
+  return true;
 }
 
 /**

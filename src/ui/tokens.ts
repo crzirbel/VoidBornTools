@@ -11,7 +11,7 @@ export interface TokenPoolProps {
   role: "GM" | "PLAYER";
   onSpendLuck: (index: number) => void; // flips Luck -> Chaos
   onSpendChaos: (index: number) => void; // flips Chaos -> Luck
-  onBurn: (index: number) => void;
+  onBurn: (index: number, type: TokenType) => void;
   onGrant: () => void;
 }
 
@@ -160,7 +160,7 @@ export function renderTokenPool(container: HTMLElement, props: TokenPoolProps): 
           if (burnMode) {
             const label = token === "luck" ? "Luck" : "Chaos";
             if (confirm(`Permanently burn this ${label} token? This cannot be undone.`)) {
-              onBurn(i);
+              onBurn(i, token);
             }
             burnMode = false;
             updateBurnUi();

@@ -1,9 +1,10 @@
 {
   "name": "Void Born Tools",
-  "version": "1.0.0",
+  "version": "1.4.0",
   "manifest_version": 1,
   "author": "Chad",
   "description": "Character sheet, dice roller, and Arbitrator resolution tables for the Void Born (Departmento Colonia) tabletop RPG.",
+  "background_url": "/background.html",
   "action": {
     "title": "Void Born Tools",
     "icon": "/icon.png",

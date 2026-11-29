@@ -14,7 +14,7 @@ export interface Weapon {
   rng: string;
   kind: WeaponKind;
   // Melee: 0 = "FGT" dice, 1 = "FGT+1" dice (matches the rulebook's own
-  // weapon-table notation). Ranged: the weapon's own ATK dice count (1-4,
+  // weapon-table notation). Ranged: the weapon's own ATK dice count (1-5,
   // e.g. an Autogun's "2D10" is 2). FGT never applies to ranged weapons.
   baseDice: number;
   hit: TestAttribute | ""; // which attribute HIT is rolled against

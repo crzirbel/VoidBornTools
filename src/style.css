@@ -927,3 +927,46 @@ textarea {
   font-size: 0.75rem;
   margin-left: 0.35rem;
 }
+
+/* ---- Luck on rolls (F3) and follow-up table rolls (F4) ---- */
+
+.luck-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  font-size: 0.75rem;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.luck-check.disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.attr-luck {
+  float: right;
+  margin-top: -0.1rem;
+}
+
+.follow-up-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem;
+  font-size: 0.8rem;
+}
+
+.follow-up-row:not(:empty) {
+  margin-top: 0.35rem;
+}
+
+/* ---- Catalog prices and Buy (F9) ---- */
+
+.catalog-price {
+  margin-left: auto;
+  font-size: 0.75rem;
+  opacity: 0.75;
+  white-space: nowrap;
+}
+

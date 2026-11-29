@@ -1,8 +1,8 @@
 import OBR from "@owlbear-rodeo/sdk";
 import "./style.css";
-import type { CharacterSheet, DiseaseFlip, RollLogEntry, Season, SessionState, TokenPool } from "./types";
+import type { CharacterSheet, DiseaseFlip, RollLogEntry, Season, SessionState, TokenPool, TokenType } from "./types";
 import { emptySheet, defaultTokenPool, defaultSessionState } from "./types";
-import { renderSheet, cancelPendingSave, flushPendingSave } from "./ui/sheet";
+import { renderSheet, cancelPendingSave, flushPendingSave, hasPendingSave, updateSpendableTokens } from "./ui/sheet";
 import { renderTables } from "./ui/tables";
 import { renderLog } from "./ui/log";
 import { renderRoster } from "./ui/roster";
@@ -22,7 +22,6 @@ import {
   weatherLogEntry,
 } from "./session";
 import { buildSessionCard, buildSessionPanel } from "./ui/session";
-import type { ResultPayload } from "./ui/result";
 import { buildTokenSpendLogEntry, buildTokenBurnLogEntry, buildTokenGrantLogEntry } from "./dice";
 import { backupSheetLocally, readLocalBackup, isSheetBlank } from "./localBackup";
 
@@ -41,6 +40,8 @@ let partyMembers: PartyMember[] = [];
 let session: SessionState = defaultSessionState();
 let sessionFlips: Record<string, DiseaseFlip> = {};
 let sessionPlayers: SessionPlayer[] = [];
+// Saves of this window's sheet that haven't finished yet (see onSheetChange).
+let savesInFlight = 0;
 let playerName = "Colonist";
 let playerId = "";
 let role: "GM" | "PLAYER" = "PLAYER";
@@ -126,6 +127,7 @@ async function saveSheet(updated: CharacterSheet) {
   const storageId = sheetStorageId();
   const slot = gmSlot;
   const stillShowing = () => sheetStorageId() === storageId;
+  savesInFlight += 1;
   try {
     const saved = await obr.saveSheet(storageId, updated);
     // Keep the same object (the sheet tab's inputs hold a reference to it)
@@ -160,6 +162,8 @@ async function saveSheet(updated: CharacterSheet) {
     } else {
       await obr.reportRoomWriteFailure("your sheet", err);
     }
+  } finally {
+    savesInFlight -= 1;
   }
 }
 
@@ -179,25 +183,23 @@ async function handleRoll(entry: RollLogEntry) {
     postToOpener({ kind: "roll", entry });
     return;
   }
-  // The log write and the result toast are independent: a full room (or
-  // any other log-write failure) used to throw here and skip the toast too,
-  // so the roll vanished for everyone (issue #13). Now the toast always goes
-  // out and the failure is reported.
+  // Show it in this window's log right away, then tell the room (every
+  // open popover adds it to its log; every player's background page shows
+  // the notification) and save it to the server log. The broadcast and the
+  // save are independent, so a failed save never hides the roll.
+  log = obr.mergeLogEntry(log, entry);
+  if (currentTab === "log") render();
+  syncPopout();
   try {
-    await obr.pushLogEntry(entry);
-  } catch (err) {
-    await obr.reportRoomWriteFailure("that roll to the Log", err);
-  }
-  try {
-    await obr.broadcastRollResult({
-      playerName: entry.playerName,
-      title: entry.label,
-      dice: entry.dice,
-      outcome: entry.outcome,
-      detail: entry.detail ?? (entry.target !== undefined ? `Target: ${entry.target}` : undefined),
-    });
+    await obr.broadcastRoll(entry);
   } catch (err) {
     console.error("[VoidBorn/main] Roll broadcast failed:", err);
+  }
+  try {
+    await obr.saveLogEntry(entry);
+  } catch (err) {
+    console.error("[VoidBorn/main] Saving the roll to the log failed:", err);
+    obr.showNativeNotification("That roll couldn't be saved to the Log (it was still shown to everyone).", "WARNING");
   }
 }
 
@@ -209,46 +211,61 @@ async function clearLog() {
   try {
     await obr.clearLog();
   } catch (err) {
-    await obr.reportRoomWriteFailure("the cleared Log", err);
+    console.error("[VoidBorn/main] Clearing the log failed:", err);
+    obr.showNativeNotification("The Log couldn't be cleared. Check your connection and try again.", "ERROR");
   }
 }
 
-async function handleSpendLuck(index: number) {
+/**
+ * Spends one token: a player spends Luck (it becomes Chaos), the Arbitrator
+ * spends Chaos (it becomes Luck). Returns whether a token was spent.
+ */
+// Pop-out token spends wait for the embedded window's answer, so a roll in
+// the pop-out only gets its extra die if a token really was flipped.
+const pendingFlips = new Map<string, (ok: boolean) => void>();
+let flipRequestCount = 0;
+
+async function spendToken(type: TokenType, index = -1, logIt = true): Promise<boolean> {
   if (isPopout) {
-    postToOpener({ kind: "flip-token", index, to: "chaos" });
-    return;
+    const reqId = `flip-${++flipRequestCount}`;
+    return new Promise<boolean>((resolve) => {
+      const timer = window.setTimeout(() => {
+        pendingFlips.delete(reqId);
+        resolve(false);
+      }, 5000);
+      pendingFlips.set(reqId, (ok) => {
+        window.clearTimeout(timer);
+        resolve(ok);
+      });
+      postToOpener({ kind: "flip-token", index, from: type, logIt, reqId });
+    });
   }
+  let spent: boolean;
   try {
-    await obr.flipToken(index, "chaos");
+    spent = await obr.flipToken(index, type, type === "luck" ? "chaos" : "luck");
   } catch (err) {
     await obr.reportRoomWriteFailure("the token flip", err);
-    return;
+    return false;
   }
-  await handleRoll(buildTokenSpendLogEntry(playerName, "luck"));
+  if (!spent) {
+    obr.showNativeNotification(`No ${type === "luck" ? "Luck" : "Chaos"} tokens left to spend.`, "WARNING");
+    return false;
+  }
+  if (logIt) await handleRoll(buildTokenSpendLogEntry(playerName, type));
+  return true;
 }
 
-async function handleSpendChaos(index: number) {
-  if (isPopout) {
-    postToOpener({ kind: "flip-token", index, to: "luck" });
-    return;
-  }
-  try {
-    await obr.flipToken(index, "luck");
-  } catch (err) {
-    await obr.reportRoomWriteFailure("the token flip", err);
-    return;
-  }
-  await handleRoll(buildTokenSpendLogEntry(playerName, "chaos"));
-}
+const handleSpendLuck = (index: number) => spendToken("luck", index);
+const handleSpendChaos = (index: number) => spendToken("chaos", index);
 
-async function handleBurnToken(index: number) {
+async function handleBurnToken(index: number, type: TokenType) {
   if (isPopout) {
-    postToOpener({ kind: "burn-token", index });
+    postToOpener({ kind: "burn-token", index, type });
     return;
   }
   let burned: Awaited<ReturnType<typeof obr.burnToken>>;
   try {
-    burned = await obr.burnToken(index);
+    burned = await obr.burnToken(index, type);
   } catch (err) {
     await obr.reportRoomWriteFailure("the burned token", err);
     return;
@@ -453,7 +470,13 @@ function render() {
         sheetLocked = !sheetLocked;
         render();
       },
-      importSheet
+      importSheet,
+      {
+        // Players spend Luck; the Arbitrator's NPC sheets spend Chaos.
+        spendType: role === "PLAYER" ? "luck" : "chaos",
+        available: tokenPool.tokens.filter((t) => t === (role === "PLAYER" ? "luck" : "chaos")).length,
+        spend: () => spendToken(role === "PLAYER" ? "luck" : "chaos"),
+      }
     );
     // The Arbitrator's 4 quick-swap slots (for running multiple NPCs/
     // enemies) only make sense on their own Sheet tab - players never see
@@ -612,26 +635,6 @@ async function handleSetCured(player: SessionPlayer, cured: boolean) {
 
 // ---- Bootstrapping ---------------------------------------------------
 
-function formatResultMessage(payload: ResultPayload): string {
-  const parts = [`${payload.playerName} — ${payload.title}`];
-  if (payload.dice.length > 0) parts.push(`[${payload.dice.join(", ")}]`);
-  if (payload.detail) parts.push(payload.detail);
-  return parts.join("  ·  ");
-}
-
-function notificationVariant(payload: ResultPayload): "DEFAULT" | "SUCCESS" | "WARNING" | "ERROR" {
-  switch (payload.outcome) {
-    case "success":
-    case "crit-success":
-      return "SUCCESS";
-    case "fail":
-    case "crit-fail":
-      return "ERROR";
-    default:
-      return "DEFAULT";
-  }
-}
-
 /**
  * Loads a sheet from room metadata for the given storage id and reconciles
  * it against that same id's local backup (see obr.loadSheet's docblock for
@@ -665,12 +668,18 @@ async function loadAndReconcileSheet(storageId: string, checkLegacy: boolean): P
       "WARNING"
     );
   } else if (isSheetBlank(resolved)) {
-    console.log("[VoidBorn/main] Initial load looks blank - re-checking after a short delay in case of a late sync...");
-    // Guard against a possible race where the metadata read returns a
+    // Guard against a possible race where the room metadata read returns a
     // not-yet-synced snapshot immediately after onReady fires. Re-fetch
     // once, directly, before trusting that this is really a blank sheet.
-    await new Promise((resolve) => setTimeout(resolve, 800));
-    const recheck = await obr.loadSheet(storageId, checkLegacy);
+    // Arbitrator slot sheets come from the sheet server, not room metadata,
+    // so they have no such race and skip the wait (B11: empty slots used to
+    // take an extra 0.8 s to open).
+    let recheck = resolved;
+    if (!obr.isGmSlotId(storageId)) {
+      console.log("[VoidBorn/main] Initial load looks blank - re-checking after a short delay in case of a late sync...");
+      await new Promise((resolve) => setTimeout(resolve, 800));
+      recheck = await obr.loadSheet(storageId, checkLegacy);
+    }
     if (!isSheetBlank(recheck)) {
       console.log("[VoidBorn/main] Re-check found real data - initial load was stale/racy.", recheck);
       resolved = recheck;
@@ -714,10 +723,24 @@ function subscribeSheetChange(storageId: string) {
       "[VoidBorn/main] onSheetChange: ACCEPTED",
       { incomingUpdatedAt: updated.updatedAt, previousUpdatedAt: sheet.updatedAt }
     );
+    const contentChanged = sheetContent(updated) !== sheetContent(sheet);
+    // While an edit here is queued or still saving, this window's copy is
+    // the newest one (it's about to be written), so an incoming copy is at
+    // best an echo of an earlier save. Keep ours; its own echo follows.
+    if (contentChanged && (hasPendingSave() || savesInFlight > 0)) return;
+    if (!contentChanged) {
+      // Just our own save echoing back: keep the object the Sheet tab's
+      // inputs are bound to and take the newer timestamp.
+      sheet.updatedAt = updated.updatedAt;
+      return;
+    }
     sheet = updated;
     backupSheetLocally(storageId, sheet);
     if (role === "GM") gmSlotNames[gmSlot - 1] = sheet.name;
-    if (currentTab !== "sheet") render();
+    // A real change from elsewhere (another device, or the pop-out). Redraw
+    // so the Sheet tab shows it and its inputs edit the new object - unless
+    // someone is typing in it right now (B6).
+    if (currentTab !== "sheet" || !isEditingSheetField()) render();
     syncPopout();
   });
 }
@@ -786,7 +809,12 @@ async function initEmbedded() {
     sheet = await loadAndReconcileSheet(storageId, role !== "GM");
     if (role === "GM") gmSlotNames[gmSlot - 1] = sheet.name;
 
-    log = await obr.loadLog();
+    try {
+      log = await obr.loadLog();
+    } catch (err) {
+      console.error("[VoidBorn/main] Loading the log failed:", err);
+      obr.showNativeNotification("The roll Log couldn't be loaded. New rolls will still show up.", "WARNING");
+    }
     tokenPool = await obr.loadTokenPool();
     adoptSessionSnapshot(await obr.loadSessionSnapshot());
     if (role === "GM") {
@@ -802,8 +830,10 @@ async function initEmbedded() {
       prefetchGmSlotNames();
     }
 
-    obr.onLogChange((updated) => {
-      log = updated;
+    // New rolls (from anyone, including this window) and Clear Log arrive
+    // on the roll channel; the notification itself is the background page's job.
+    obr.onRollChannel((message) => {
+      log = message.kind === "roll" ? obr.mergeLogEntry(log, message.entry) : [];
       if (currentTab === "log") render();
       syncPopout();
     });
@@ -811,6 +841,7 @@ async function initEmbedded() {
     obr.onTokenPoolChange((updated) => {
       tokenPool = updated;
       if (currentTab === "tables") render();
+      updateSpendableTokens(tokenPool.tokens.filter((t) => t === (role === "PLAYER" ? "luck" : "chaos")).length);
       syncPopout();
     });
 
@@ -843,13 +874,6 @@ async function initEmbedded() {
       });
     }
 
-    // Shared roll-result notification: rendered by Owlbear Rodeo's own UI
-    // (outside our popover), so it doesn't cover the sheet, and every
-    // connected player with this popover open receives it via broadcast.
-    obr.onRollResultBroadcast((payload) => {
-      obr.showNativeNotification(formatResultMessage(payload), notificationVariant(payload));
-    });
-
     // Bridge for a popped-out window (see initPopout below).
     window.addEventListener("message", (event) => {
       if (event.origin !== location.origin) return;
@@ -865,17 +889,27 @@ async function initEmbedded() {
       } else if (msg.kind === "save-sheet") {
         cancelPendingSave();
         saveSheet(msg.sheet);
+        // The pop-out's edit replaced this window's sheet object; redraw so
+        // the Sheet tab here shows it and can't save its old copy back over
+        // it later (B6).
+        if (currentTab === "sheet" && !isEditingSheetField()) render();
       } else if (msg.kind === "roll") {
         handleRoll(msg.entry);
       } else if (msg.kind === "clear-log" && role === "GM") {
         clearLog();
       } else if (msg.kind === "flip-token") {
-        // Same handlers as the embedded buttons (isPopout is false in this
-        // window), so popout actions get identical error handling.
-        if (msg.to === "chaos") handleSpendLuck(msg.index);
-        else handleSpendChaos(msg.index);
+        // Same handler as the embedded buttons (isPopout is false in this
+        // window), so pop-out actions get identical checks and error handling.
+        // Players may only spend Luck, the Arbitrator only Chaos.
+        const from: TokenType = msg.from === "chaos" ? "chaos" : "luck";
+        const allowed = (from === "luck") === (role === "PLAYER");
+        const answer = (ok: boolean) => {
+          if (typeof msg.reqId === "string") postToPopout({ kind: "flip-result", reqId: msg.reqId, ok });
+        };
+        if (allowed) spendToken(from, msg.index ?? -1, msg.logIt !== false).then(answer);
+        else answer(false);
       } else if (msg.kind === "burn-token") {
-        handleBurnToken(msg.index);
+        handleBurnToken(msg.index, msg.type === "chaos" ? "chaos" : "luck");
       } else if (msg.kind === "grant-token" && role === "GM") {
         handleGrantToken();
       } else if (msg.kind === "switch-gm-slot" && role === "GM") {
@@ -930,6 +964,11 @@ function initPopout() {
   window.addEventListener("message", (event) => {
     if (event.origin !== location.origin || event.source !== window.opener) return;
     const msg = event.data;
+    if (msg?.source === MSG_SOURCE && msg.kind === "flip-result") {
+      pendingFlips.get(msg.reqId)?.(msg.ok === true);
+      pendingFlips.delete(msg.reqId);
+      return;
+    }
     if (!msg || msg.source !== MSG_SOURCE || msg.kind !== "state") return;
     role = msg.role;
     playerName = msg.playerName;
@@ -963,6 +1002,7 @@ function initPopout() {
     }
     log = msg.log;
     tokenPool = msg.tokenPool ?? defaultTokenPool();
+    updateSpendableTokens(tokenPool.tokens.filter((t) => t === (msg.role === "PLAYER" ? "luck" : "chaos")).length);
     partyMembers = msg.partyMembers ?? [];
     gmSlot = msg.gmSlot ?? 1;
     gmSlotNames = msg.gmSlotNames ?? gmSlotNames;
