@@ -945,8 +945,9 @@ textarea {
 }
 
 .attr-luck {
-  float: right;
-  margin-top: -0.1rem;
+  display: flex;
+  width: fit-content;
+  margin-bottom: 0.4rem;
 }
 
 .follow-up-row {

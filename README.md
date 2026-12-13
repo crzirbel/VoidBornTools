@@ -4,12 +4,15 @@ A character sheet, dice roller and set of roll tables for the **Void Born**
 (Departmento Colonia) tabletop RPG, built as an
 [Owlbear Rodeo](https://www.owlbear.rodeo/) extension.
 
-Current version: **v1.4**
+Current version: **v1.4.1**
 
 ## Version history
 
 The About tab lists feature releases only. This list has every release.
 
+- **v1.4.1**: "Spend Luck (+1 die)" for attribute tests now sits below the
+  stat boxes, so the stats fill the whole row. Corruption "Ill Fortuned" and
+  "Warp Patron" now use Luck token wording instead of Luck Coins.
 - **v1.4**: Roll notifications come from a background page, so every player
   sees every roll even with the popover closed. The Log moved out of room
   metadata into D1 (`/api/log`); it keeps the last 100 rolls, and an old room

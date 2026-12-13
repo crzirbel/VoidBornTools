@@ -391,10 +391,6 @@ export function renderSheet(
   // Attributes: STR AGL TGH INT WIL PRS SAV, one compact row - all rollable
   const attrPanel = document.createElement("div");
   attrPanel.className = "panel";
-  if (testLuck) {
-    testLuck.el.classList.add("attr-luck");
-    attrPanel.appendChild(testLuck.el);
-  }
   const attrGrid = document.createElement("div");
   attrGrid.className = "attr-grid";
 
@@ -542,6 +538,11 @@ export function renderSheet(
   }
 
   attrPanel.appendChild(attrGrid);
+  // Spend Luck/Chaos sits on its own row below the stats, so the stat boxes get the full width.
+  if (testLuck) {
+    testLuck.el.classList.add("attr-luck");
+    attrPanel.appendChild(testLuck.el);
+  }
 
   // Follow-up row: a failed TGH test means a roll on the Injury Table (F4).
   const attrFollowUp = document.createElement("div");
