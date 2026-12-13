@@ -13,8 +13,11 @@ const TOKEN_POOL_KEY = `${ID}/tokens`;
 const GM_ACTIVE_SLOT_PREFIX = `${ID}/gmActiveSlot/`; // which of the 4 slots an Arbitrator last had open
 export const ROLL_CHANNEL = `${ID}/roll-toast`;
 const SESSION_KEY = `${ID}/session`; // the Arbitrator's session record (outbreak, weather, season)
-const DISEASE_PREFIX = `${ID}/disease/`; // one key per player id: their coin flip for the current outbreak
+const DISEASE_PREFIX = `${ID}/disease/`; // one key per character (sheet storage id): its coin flip for the current outbreak
+const PLAYER_ACTIVE_SLOT_PREFIX = `${ID}/activeSlot/`; // which of their 2 slots a player has open; only set once they've used slot 2
+export const SHEET_SAVED_CHANNEL = `${ID}/sheet-saved`;
 export const GM_SLOT_COUNT = 4;
+export const PLAYER_SLOT_COUNT = 2;
 
 // Owlbear room metadata has a documented 16kB TOTAL cap, shared by the
 // Token Pool, the session record and every party member's sheet combined.
@@ -101,9 +104,30 @@ export function gmSlotStorageId(gmPlayerId: string, slot: number): string {
   return `${gmPlayerId}::gmSlot${slot}`;
 }
 
-/** Arbitrator slot sheets are stored by the Worker (see gmStore.ts), not in room metadata. */
 export function isGmSlotId(storageId: string): boolean {
   return /::gmSlot\d+$/.test(storageId);
+}
+
+/**
+ * A player's sheet slots (v1.5). Slot 1 is their real player id, unchanged,
+ * so it stays in room metadata where the Roster and live sync already read
+ * it. Slot 2 is stored by the Worker like the Arbitrator's slots, so a second
+ * character adds almost nothing to the room's ~16kB.
+ */
+export function playerSlotStorageId(playerId: string, slot: number): string {
+  return slot === 1 ? playerId : `${playerId}::slot${slot}`;
+}
+
+/** The player id and slot number behind a player sheet storage id, or null for anything else (e.g. an Arbitrator slot). */
+export function parsePlayerSlotId(storageId: string): { playerId: string; slot: number } | null {
+  if (isGmSlotId(storageId)) return null;
+  const m = /^(.*)::slot(\d+)$/.exec(storageId);
+  return m ? { playerId: m[1], slot: Number(m[2]) } : { playerId: storageId, slot: 1 };
+}
+
+/** Sheets stored by the Worker (see gmStore.ts) instead of room metadata: the Arbitrator's slots and players' slot 2. */
+export function isServerSheetId(storageId: string): boolean {
+  return /::(gmSlot|slot)\d+$/.test(storageId);
 }
 
 function gmActiveSlotKey(gmPlayerId: string): string {
@@ -118,6 +142,47 @@ export async function loadGmActiveSlot(gmPlayerId: string): Promise<number> {
 
 export async function saveGmActiveSlot(gmPlayerId: string, slot: number): Promise<void> {
   await OBR.room.setMetadata({ [gmActiveSlotKey(gmPlayerId)]: slot });
+}
+
+function readPlayerActiveSlot(metadata: Record<string, unknown>, playerId: string): number {
+  const raw = Number(metadata[`${PLAYER_ACTIVE_SLOT_PREFIX}${playerId}`]);
+  return raw >= 1 && raw <= PLAYER_SLOT_COUNT ? raw : 1;
+}
+
+export async function loadPlayerActiveSlot(playerId: string): Promise<number> {
+  return readPlayerActiveSlot(await OBR.room.getMetadata(), playerId);
+}
+
+/** Written on every slot switch. Its presence also tells the Arbitrator this player has a slot 2 to fetch. */
+export async function savePlayerActiveSlot(playerId: string, slot: number): Promise<void> {
+  await OBR.room.setMetadata({ [`${PLAYER_ACTIVE_SLOT_PREFIX}${playerId}`]: slot });
+}
+
+/** Ids of players who have switched slots at least once (so may have a slot 2 sheet). */
+export function playersUsingSlots(metadata: Record<string, unknown>): string[] {
+  return Object.keys(metadata)
+    .filter((k) => k.startsWith(PLAYER_ACTIVE_SLOT_PREFIX) && metadata[k] !== undefined)
+    .map((k) => k.slice(PLAYER_ACTIVE_SLOT_PREFIX.length));
+}
+
+export async function loadPlayersUsingSlots(): Promise<string[]> {
+  return playersUsingSlots(await OBR.room.getMetadata());
+}
+
+/**
+ * Slot 2 sheets aren't in room metadata, so nothing tells the Arbitrator's
+ * Roster when one changes. After each save the player says so on this
+ * channel (just the id; the Arbitrator then fetches the sheet itself).
+ */
+export async function broadcastSheetSaved(storageId: string): Promise<void> {
+  await OBR.broadcast.sendMessage(SHEET_SAVED_CHANNEL, { storageId }, { destination: "REMOTE" });
+}
+
+export function onSheetSaved(callback: (storageId: string) => void) {
+  return OBR.broadcast.onMessage(SHEET_SAVED_CHANNEL, (event) => {
+    const id = (event.data as { storageId?: unknown } | undefined)?.storageId;
+    if (typeof id === "string") callback(id);
+  });
 }
 
 // Verbose, always-on diagnostic logging for the sheet save/load pipeline.
@@ -253,7 +318,7 @@ export async function getPlayerId(): Promise<string> {
  * with heavily-loaded characters.
  */
 export async function loadSheet(playerId: string, checkLegacy = true): Promise<CharacterSheet> {
-  if (isGmSlotId(playerId)) return loadGmSlotSheet(playerId);
+  if (isServerSheetId(playerId)) return loadGmSlotSheet(playerId);
   logSheet("loadSheet: calling OBR.room.getMetadata()...");
   const metadata = await OBR.room.getMetadata();
   const raw = metadata[sheetKey(playerId)];
@@ -313,7 +378,7 @@ export async function loadSheet(playerId: string, checkLegacy = true): Promise<C
  * on as the sole safety net anymore.
  */
 export async function saveSheet(playerId: string, sheet: CharacterSheet): Promise<CharacterSheet> {
-  if (isGmSlotId(playerId)) return saveGmSlotSheet(playerId, sheet);
+  if (isServerSheetId(playerId)) return saveGmSlotSheet(playerId, sheet);
   const stamped: CharacterSheet = { ...sheet, updatedAt: Date.now() };
   // What actually goes into room metadata - see sheetCodec.ts.
   const packed = packSheet(stamped);
@@ -359,8 +424,8 @@ export async function saveSheet(playerId: string, sheet: CharacterSheet): Promis
  * recent local edit that just hasn't finished round-tripping yet.
  */
 export function onSheetChange(playerId: string, callback: (sheet: CharacterSheet) => void) {
-  // Arbitrator slots aren't in room metadata, so there's nothing to watch.
-  if (isGmSlotId(playerId)) return () => {};
+  // Server-stored slots aren't in room metadata, so there's nothing to watch.
+  if (isServerSheetId(playerId)) return () => {};
   const key = sheetKey(playerId);
   return OBR.room.onMetadataChange((metadata) => {
     const raw = metadata[key];
@@ -514,7 +579,11 @@ export interface PartyMember {
   name: string;
   color: string;
   role: "GM" | "PLAYER";
-  sheet: CharacterSheet | null; // null if this player has no Void Born sheet data yet
+  sheet: CharacterSheet | null; // slot 1; null if this player has no Void Born sheet data yet
+  /** Slot 2, filled in by main.ts from the Worker (null if unused). */
+  slot2: CharacterSheet | null;
+  /** The slot the player has open (1 or 2). */
+  activeSlot: number;
 }
 
 function toPartyMember(p: Player, roomMetadata: Record<string, unknown>): PartyMember {
@@ -526,6 +595,8 @@ function toPartyMember(p: Player, roomMetadata: Record<string, unknown>): PartyM
     color: p.color,
     role: p.role,
     sheet: raw !== undefined ? migrateSheet(raw) : null,
+    slot2: null,
+    activeSlot: readPlayerActiveSlot(roomMetadata, p.id),
   };
 }
 
@@ -665,7 +736,7 @@ function readDiseaseFlips(metadata: Record<string, unknown>): Record<string, Dis
 
 export interface SessionSnapshot {
   session: SessionState;
-  /** Coin flips by player id. Flips from an earlier session are dropped. */
+  /** Coin flips by character (sheet storage id: the player id for slot 1, "<id>::slot2" for slot 2). Flips from an earlier session are dropped. */
   flips: Record<string, DiseaseFlip>;
 }
 
@@ -691,9 +762,9 @@ export async function saveSession(session: SessionState): Promise<void> {
   await OBR.room.setMetadata({ [SESSION_KEY]: session });
 }
 
-/** Writes one player's coin flip, or removes it (undefined). */
-export async function saveDiseaseFlip(playerId: string, flip: DiseaseFlip | undefined): Promise<void> {
-  await OBR.room.setMetadata({ [DISEASE_PREFIX + playerId]: flip });
+/** Writes one character's coin flip, or removes it (undefined). */
+export async function saveDiseaseFlip(characterId: string, flip: DiseaseFlip | undefined): Promise<void> {
+  await OBR.room.setMetadata({ [DISEASE_PREFIX + characterId]: flip });
 }
 
 /** Saves the session record and removes every coin flip, in one write (Begin/End Session). */
@@ -705,7 +776,11 @@ export async function saveSessionAndClearFlips(session: SessionState): Promise<v
 }
 
 export interface SessionPlayer {
+  /** The character's sheet storage id; also its disease flip key. */
+  characterId: string;
   playerId: string;
+  /** 1 or 2: which of the player's slots this character is in. */
+  slot: number;
   /** Owlbear name if connected, otherwise blank. */
   playerName: string;
   characterName: string;
@@ -713,33 +788,50 @@ export interface SessionPlayer {
 }
 
 /**
- * Everyone who can catch the outbreak: players with a sheet in this room,
- * connected or not (so the Arbitrator can flip for someone who's absent),
- * plus connected players who haven't made a sheet yet. The Arbitrator
- * (and their NPC slots) are left out.
+ * Every character that can catch the outbreak: each player's slot 1 sheet in
+ * this room, connected or not (so the Arbitrator can flip for someone who's
+ * absent), each player's slot 2 sheet that isn't blank (`slot2Sheets`, from
+ * the Worker, by player id), and connected players who haven't made a sheet
+ * yet. A character that already flipped this session is always listed. The
+ * Arbitrator (and their NPC slots) are left out.
  */
-export async function getSessionPlayers(): Promise<SessionPlayer[]> {
+export async function getSessionPlayers(
+  slot2Sheets: Map<string, CharacterSheet | null> = new Map(),
+  flips: Record<string, DiseaseFlip> = {}
+): Promise<SessionPlayer[]> {
   const [players, metadata, selfId] = await Promise.all([OBR.party.getPlayers(), OBR.room.getMetadata(), OBR.player.getId()]);
   const connected = new Map(players.map((p) => [p.id, p]));
   const result = new Map<string, SessionPlayer>();
+  const add = (playerId: string, slot: number, characterName: string) => {
+    if (playerId === selfId || connected.get(playerId)?.role === "GM") return;
+    const characterId = playerSlotStorageId(playerId, slot);
+    result.set(characterId, {
+      characterId,
+      playerId,
+      slot,
+      playerName: connected.get(playerId)?.name ?? "",
+      characterName,
+      connected: connected.has(playerId),
+    });
+  };
   for (const [key, raw] of Object.entries(metadata)) {
     if (!key.startsWith(SHEET_PREFIX) || raw === undefined) continue;
     const id = key.slice(SHEET_PREFIX.length);
-    if (isGmSlotId(id) || id === selfId) continue;
-    const player = connected.get(id);
-    if (player?.role === "GM") continue;
-    result.set(id, {
-      playerId: id,
-      playerName: player?.name ?? "",
-      characterName: migrateSheet(raw).name,
-      connected: !!player,
-    });
+    if (isServerSheetId(id)) continue;
+    add(id, 1, migrateSheet(raw).name);
+  }
+  for (const [playerId, slot2] of slot2Sheets) {
+    const flipped = !!flips[playerSlotStorageId(playerId, 2)];
+    if (slot2 || flipped) add(playerId, 2, slot2?.name ?? "");
   }
   for (const p of players) {
     if (p.role === "GM" || result.has(p.id)) continue;
-    result.set(p.id, { playerId: p.id, playerName: p.name, characterName: "", connected: true });
+    add(p.id, 1, "");
   }
-  return [...result.values()].sort((a, b) =>
-    (a.characterName || a.playerName).localeCompare(b.characterName || b.playerName)
+  return [...result.values()].sort(
+    (a, b) =>
+      (a.playerName || a.characterName).localeCompare(b.playerName || b.characterName) ||
+      a.playerId.localeCompare(b.playerId) ||
+      a.slot - b.slot
   );
 }

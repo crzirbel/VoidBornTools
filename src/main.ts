@@ -47,13 +47,15 @@ let playerId = "";
 let role: "GM" | "PLAYER" = "PLAYER";
 let sheetLocked = true; // sheet starts locked (read/roll mode); Edit unlocks it
 let popoutWindow: Window | null = null;
-// The Arbitrator's 4 quick-swap sheet slots (for running multiple NPCs/
-// enemies without re-importing a JSON file each time). Meaningless for
-// PLAYER role. gmSlotNames is a small local cache of each slot's sheet
+// Sheet slots: the Arbitrator has 4 (NPCs/enemies), each player has 2 (a
+// second character). slotNames is a small local cache of each slot's sheet
 // name for the slot-bar buttons - populated lazily so the initial render
-// isn't blocked on 3 extra loads.
-let gmSlot = 1;
-let gmSlotNames: string[] = Array(obr.GM_SLOT_COUNT).fill("");
+// isn't blocked on extra loads.
+let activeSlot = 1;
+let slotNames: string[] = Array(obr.GM_SLOT_COUNT).fill("");
+// Arbitrator only: each player's slot 2 sheet (stored by the Worker, so not
+// in room metadata), by player id. null = no slot 2 character (unused or blank).
+const slot2Sheets = new Map<string, CharacterSheet | null>();
 let unsubscribeSheetChange: (() => void) | null = null;
 // Set at load if the sheet from Owlbear looks blank AND a non-blank local
 // backup exists - offers the player a one-click recovery instead of quietly
@@ -76,11 +78,15 @@ const app = document.getElementById("app")!;
 // plain browser window (which has no Owlbear iframe connection), they relay
 // the action back to the embedded window via postMessage instead.
 
-// The Arbitrator's own sheet storage uses a per-slot virtual id instead of
-// their real player id (see obr.gmSlotStorageId) - every other player just
-// uses their real id, unchanged.
+// Each slot has its own storage id: the Arbitrator's are virtual ids (see
+// obr.gmSlotStorageId); a player's slot 1 is their real player id, unchanged,
+// and slot 2 a virtual one (see obr.playerSlotStorageId).
 function sheetStorageId(): string {
-  return role === "GM" ? obr.gmSlotStorageId(playerId, gmSlot) : playerId;
+  return role === "GM" ? obr.gmSlotStorageId(playerId, activeSlot) : obr.playerSlotStorageId(playerId, activeSlot);
+}
+
+function slotCount(): number {
+  return role === "GM" ? obr.GM_SLOT_COUNT : obr.PLAYER_SLOT_COUNT;
 }
 
 // The pop-out is always opened from this same site, so messages in both
@@ -107,8 +113,8 @@ function syncPopout() {
     log,
     tokenPool,
     partyMembers,
-    gmSlot,
-    gmSlotNames,
+    activeSlot,
+    slotNames,
     session,
     sessionFlips,
     sessionPlayers,
@@ -125,7 +131,7 @@ async function saveSheet(updated: CharacterSheet) {
   // flight after a slot switch, and its result must land on the slot it was
   // made in - never on whichever slot is showing by the time it finishes.
   const storageId = sheetStorageId();
-  const slot = gmSlot;
+  const slot = activeSlot;
   const stillShowing = () => sheetStorageId() === storageId;
   savesInFlight += 1;
   try {
@@ -134,14 +140,22 @@ async function saveSheet(updated: CharacterSheet) {
     // and just take the save's timestamp, rather than swapping in a copy.
     updated.updatedAt = saved.updatedAt;
     backupSheetLocally(storageId, updated);
-    if (role === "GM") gmSlotNames[slot - 1] = updated.name;
+    slotNames[slot - 1] = updated.name;
+    refreshSlotCaptions();
     syncPopout();
+    // A player's slot 2 isn't in room metadata, so tell the Arbitrator's
+    // Roster it changed (it fetches the sheet itself).
+    if (role === "PLAYER" && obr.isServerSheetId(storageId)) {
+      obr.broadcastSheetSaved(storageId).catch((err) =>
+        console.error("[VoidBorn/main] Slot 2 change broadcast failed (non-fatal):", err)
+      );
+    }
   } catch (err) {
     if (err instanceof obr.StaleSheetError) {
       // Arbitrator slot edited from another tab/device more recently than
       // this one - take that copy rather than overwrite it.
       backupSheetLocally(storageId, err.newer);
-      gmSlotNames[slot - 1] = err.newer.name;
+      slotNames[slot - 1] = err.newer.name;
       if (!stillShowing()) return;
       cancelPendingSave();
       sheet = err.newer;
@@ -153,8 +167,8 @@ async function saveSheet(updated: CharacterSheet) {
     // The local backup still gets this edit, so it isn't lost even when
     // the real save failed; loadAndReconcileSheet picks it up next load.
     backupSheetLocally(storageId, updated);
-    if (role === "GM") {
-      console.error("Failed to save Arbitrator slot sheet:", err);
+    if (obr.isServerSheetId(storageId)) {
+      console.error("Failed to save slot sheet to the sheet server:", err);
       obr.showNativeNotification(
         "Your slot sheet failed to save to the sheet server. This browser kept a copy - check your connection, or export a JSON backup now.",
         "ERROR"
@@ -358,28 +372,40 @@ function buildRecoveryBanner(backup: { storageId: string; sheet: CharacterSheet;
   return banner;
 }
 
-function buildGmSlotBar(): HTMLElement {
+function buildSlotBar(): HTMLElement {
   const bar = document.createElement("div");
   bar.className = "gm-slot-bar";
-  for (let s = 1; s <= obr.GM_SLOT_COUNT; s++) {
+  for (let s = 1; s <= slotCount(); s++) {
     const btn = document.createElement("button");
-    btn.className = `gm-slot-btn ${s === gmSlot ? "active" : ""}`;
+    btn.className = `gm-slot-btn ${s === activeSlot ? "active" : ""}`;
+    btn.dataset.slot = String(s);
     const num = document.createElement("div");
     num.className = "gm-slot-btn-num";
     num.textContent = String(s);
     btn.appendChild(num);
-    const name = gmSlotNames[s - 1];
-    if (name) {
-      const nameEl = document.createElement("div");
-      nameEl.className = "gm-slot-btn-name";
-      nameEl.textContent = name;
-      btn.appendChild(nameEl);
-    }
-    btn.title = name ? `Slot ${s}: ${name}` : `Slot ${s} (empty)`;
-    btn.addEventListener("click", () => switchGmSlot(s));
+    setSlotCaption(btn, slotNames[s - 1]);
+    btn.addEventListener("click", () => switchSlot(s));
     bar.appendChild(btn);
   }
   return bar;
+}
+
+function setSlotCaption(btn: HTMLElement, name: string) {
+  let nameEl = btn.querySelector<HTMLElement>(".gm-slot-btn-name");
+  if (name && !nameEl) {
+    nameEl = document.createElement("div");
+    nameEl.className = "gm-slot-btn-name";
+    btn.appendChild(nameEl);
+  }
+  if (nameEl) nameEl.textContent = name;
+  btn.title = name ? `Slot ${btn.dataset.slot}: ${name}` : `Slot ${btn.dataset.slot} (empty)`;
+}
+
+/** Updates the slot buttons' names in place (a rename while typing doesn't redraw the Sheet tab). */
+function refreshSlotCaptions() {
+  app.querySelectorAll<HTMLElement>(".gm-slot-btn").forEach((btn) => {
+    setSlotCaption(btn, slotNames[Number(btn.dataset.slot) - 1] ?? "");
+  });
 }
 
 function render() {
@@ -478,18 +504,16 @@ function render() {
         spend: () => spendToken(role === "PLAYER" ? "luck" : "chaos"),
       }
     );
-    // The Arbitrator's 4 quick-swap slots (for running multiple NPCs/
-    // enemies) only make sense on their own Sheet tab - players never see
-    // this, and it doesn't apply to any other tab. Must be inserted AFTER
-    // renderSheet runs: renderSheet does container.innerHTML = "" as its
-    // first line (it owns and fully redraws its container), which would
-    // silently wipe out anything appended beforehand.
-    if (role === "GM") {
-      content.insertBefore(buildGmSlotBar(), content.firstChild);
-    } else {
-      const card = buildSessionCard({ session, flip: sessionFlips[playerId], onFlip: handleFlipDisease });
+    // The slot bar (4 slots for the Arbitrator, 2 for a player) and a
+    // player's session card. Must be inserted AFTER renderSheet runs:
+    // renderSheet does container.innerHTML = "" as its first line (it owns
+    // and fully redraws its container), which would silently wipe out
+    // anything appended beforehand.
+    if (role === "PLAYER") {
+      const card = buildSessionCard({ session, flip: sessionFlips[sheetStorageId()], onFlip: handleFlipDisease });
       if (card) content.insertBefore(card, content.firstChild);
     }
+    content.insertBefore(buildSlotBar(), content.firstChild);
   } else if (currentTab === "tables") {
     renderTables(content, sheet, playerName, handleRoll, {
       pool: tokenPool,
@@ -528,14 +552,16 @@ function render() {
 
 // ---- Session (outbreak + weather) ------------------------------------
 //
-// The Arbitrator rolls the session; each player flips for the disease. The
+// The Arbitrator rolls the session; each character flips for the disease
+// (a player with two characters flips once per slot). Flips are keyed by the
+// sheet's storage id, so slot 1 keeps the player-id key it always had. The
 // -1 is never written into a sheet: applyConditionMods() turns the shared
-// session record into a temporary modifier for this window's own sheet, so
-// ending the session (or a cure) puts every sheet back automatically.
+// session record into a temporary modifier for the sheet on screen, so
+// ending the session (or a cure, or switching slots) puts it back.
 
 function applyConditionMods() {
   // Players only: the Arbitrator's sheets are NPC slots, which don't catch it.
-  setConditionModifiers(role === "PLAYER" ? conditionModsFor(session, sessionFlips[playerId]) : {});
+  setConditionModifiers(role === "PLAYER" ? conditionModsFor(session, sessionFlips[sheetStorageId()]) : {});
 }
 
 function adoptSessionSnapshot(snapshot: SessionSnapshot): boolean {
@@ -563,13 +589,16 @@ async function handleFlipDisease() {
     return;
   }
   await runSessionAction("your disease flip", async () => {
+    // Captured before any await, so a slot switch mid-flip can't move it.
+    const characterId = sheetStorageId();
+    const characterName = sheet.name;
     // Re-read first: never flip twice for the same session (two windows, double click).
     const { session: current, flips } = await obr.loadSessionSnapshot();
     const active = current.active;
-    if (!active || flips[playerId]) return;
+    if (!active || flips[characterId]) return;
     const flip = flipForDisease(active.id);
-    await obr.saveDiseaseFlip(playerId, flip);
-    await handleRoll(flipLogEntry(playerName, sheet.name, active, flip));
+    await obr.saveDiseaseFlip(characterId, flip);
+    await handleRoll(flipLogEntry(playerName, characterName, active, flip));
   });
 }
 
@@ -615,9 +644,9 @@ async function handleFlipFor(player: SessionPlayer) {
   await runSessionAction("that disease flip", async () => {
     const { session: current, flips } = await obr.loadSessionSnapshot();
     const active = current.active;
-    if (!active || flips[player.playerId]) return;
+    if (!active || flips[player.characterId]) return;
     const flip = flipForDisease(active.id);
-    await obr.saveDiseaseFlip(player.playerId, flip);
+    await obr.saveDiseaseFlip(player.characterId, flip);
     await handleRoll(flipLogEntry(playerName, player.characterName || player.playerName, active, flip));
   });
 }
@@ -626,9 +655,9 @@ async function handleSetCured(player: SessionPlayer, cured: boolean) {
   if (isPopout) return postToOpener({ kind: "session-cure", player, cured });
   await runSessionAction("the cure", async () => {
     const { session: current, flips } = await obr.loadSessionSnapshot();
-    const flip = flips[player.playerId];
+    const flip = flips[player.characterId];
     if (!current.active || !flip?.diseased || flip.cured === cured) return;
-    await obr.saveDiseaseFlip(player.playerId, { ...flip, cured });
+    await obr.saveDiseaseFlip(player.characterId, { ...flip, cured });
     await handleRoll(cureLogEntry(playerName, player.characterName || player.playerName, current.active, cured));
   });
 }
@@ -671,11 +700,11 @@ async function loadAndReconcileSheet(storageId: string, checkLegacy: boolean): P
     // Guard against a possible race where the room metadata read returns a
     // not-yet-synced snapshot immediately after onReady fires. Re-fetch
     // once, directly, before trusting that this is really a blank sheet.
-    // Arbitrator slot sheets come from the sheet server, not room metadata,
-    // so they have no such race and skip the wait (B11: empty slots used to
-    // take an extra 0.8 s to open).
+    // Slot sheets on the sheet server (the Arbitrator's, and players' slot
+    // 2) aren't in room metadata, so they have no such race and skip the
+    // wait (B11: empty slots used to take an extra 0.8 s to open).
     let recheck = resolved;
-    if (!obr.isGmSlotId(storageId)) {
+    if (!obr.isServerSheetId(storageId)) {
       console.log("[VoidBorn/main] Initial load looks blank - re-checking after a short delay in case of a late sync...");
       await new Promise((resolve) => setTimeout(resolve, 800));
       recheck = await obr.loadSheet(storageId, checkLegacy);
@@ -736,7 +765,7 @@ function subscribeSheetChange(storageId: string) {
     }
     sheet = updated;
     backupSheetLocally(storageId, sheet);
-    if (role === "GM") gmSlotNames[gmSlot - 1] = sheet.name;
+    slotNames[activeSlot - 1] = sheet.name;
     // A real change from elsewhere (another device, or the pop-out). Redraw
     // so the Sheet tab shows it and its inputs edit the new object - unless
     // someone is typing in it right now (B6).
@@ -745,26 +774,32 @@ function subscribeSheetChange(storageId: string) {
   });
 }
 
-/** Background-loads the other 3 slots' sheet names so the slot bar can show a caption under each button, without blocking the initial render on 3 extra loads. */
-async function prefetchGmSlotNames() {
-  for (let s = 1; s <= obr.GM_SLOT_COUNT; s++) {
-    if (s === gmSlot) continue; // already loaded as the active slot
+function slotStorageId(s: number): string {
+  return role === "GM" ? obr.gmSlotStorageId(playerId, s) : obr.playerSlotStorageId(playerId, s);
+}
+
+/** Background-loads the other slots' sheet names so the slot bar can show a caption under each button, without blocking the initial render on extra loads. */
+async function prefetchSlotNames() {
+  for (let s = 1; s <= slotCount(); s++) {
+    if (s === activeSlot) continue; // already loaded as the active slot
+    // A player who has never opened slot 2 has nothing there to fetch.
+    if (role === "PLAYER" && s > 1 && !(await obr.loadPlayersUsingSlots()).includes(playerId)) continue;
     try {
-      const slotSheet = await obr.loadSheet(obr.gmSlotStorageId(playerId, s), false);
-      gmSlotNames[s - 1] = slotSheet.name;
+      const slotSheet = await obr.loadSheet(slotStorageId(s), false);
+      slotNames[s - 1] = isSheetBlank(slotSheet) ? "" : slotSheet.name;
     } catch (err) {
-      console.error(`[VoidBorn/main] Failed to prefetch GM slot ${s} name (non-fatal):`, err);
+      console.error(`[VoidBorn/main] Failed to prefetch slot ${s} name (non-fatal):`, err);
     }
   }
   if (currentTab === "sheet") render();
   syncPopout();
 }
 
-/** Switches which of the Arbitrator's 4 sheet slots is active - only meaningful for role === "GM". */
-async function switchGmSlot(newSlot: number) {
-  if (role !== "GM" || newSlot === gmSlot || newSlot < 1 || newSlot > obr.GM_SLOT_COUNT) return;
+/** Switches which sheet slot is open (the Arbitrator's 4, or a player's 2). */
+async function switchSlot(newSlot: number) {
+  if (newSlot === activeSlot || newSlot < 1 || newSlot > slotCount()) return;
   if (isPopout) {
-    postToOpener({ kind: "switch-gm-slot", slot: newSlot });
+    postToOpener({ kind: "switch-slot", slot: newSlot });
     return;
   }
   // An edit typed just before the switch is still waiting on the debounce
@@ -773,21 +808,69 @@ async function switchGmSlot(newSlot: number) {
   // Letting the timer fire later would write it under the NEW slot's key
   // instead; cancelling it would lose the edit.
   flushPendingSave();
-  gmSlot = newSlot;
+  activeSlot = newSlot;
   recoveryBackup = null;
-  obr.saveGmActiveSlot(playerId, gmSlot).catch((err) =>
-    console.error("[VoidBorn/main] Failed to save active GM slot (will retry on next switch):", err)
+  const saveActive = role === "GM" ? obr.saveGmActiveSlot : obr.savePlayerActiveSlot;
+  saveActive(playerId, activeSlot).catch((err) =>
+    console.error("[VoidBorn/main] Failed to save the active slot (will retry on next switch):", err)
   );
   const storageId = sheetStorageId();
   const loaded = await loadAndReconcileSheet(storageId, false);
   // Clicking slots quickly can leave an older load finishing after a newer
   // one - only the load for the slot that's showing now gets applied.
-  if (gmSlot !== newSlot) return;
+  if (activeSlot !== newSlot) return;
   sheet = loaded;
-  gmSlotNames[gmSlot - 1] = sheet.name;
+  slotNames[activeSlot - 1] = sheet.name;
   subscribeSheetChange(storageId);
+  // The disease -1 belongs to the character, so it follows the slot.
+  applyConditionMods();
   render();
   syncPopout();
+}
+
+// ---- Arbitrator: players' slot 2 sheets -------------------------------------
+//
+// Slot 1 sheets come with room metadata. Slot 2 sheets are on the Worker, so
+// the Arbitrator fetches them: at load, when a player first uses a slot, and
+// when a player's popover says it saved one (obr.onSheetSaved).
+
+const slot2Timers = new Map<string, number>();
+
+function withSlot2(members: PartyMember[]): PartyMember[] {
+  return members.map((m) => ({ ...m, slot2: slot2Sheets.get(m.id) ?? null }));
+}
+
+/** Rebuilds the Roster's members and the Session panel's characters. Returns whether the characters changed. */
+async function refreshPartyAndSession(): Promise<boolean> {
+  partyMembers = withSlot2(await obr.getPartySheets());
+  const players = await obr.getSessionPlayers(slot2Sheets, sessionFlips);
+  const changed = JSON.stringify(players) !== JSON.stringify(sessionPlayers);
+  sessionPlayers = players;
+  return changed;
+}
+
+async function fetchSlot2(id: string): Promise<void> {
+  const loaded = await obr.loadSheet(obr.playerSlotStorageId(id, 2), false);
+  slot2Sheets.set(id, isSheetBlank(loaded) ? null : loaded);
+}
+
+/** Re-fetches one player's slot 2 (debounced: a player saves on every pause in typing). */
+function scheduleSlot2Refresh(id: string) {
+  window.clearTimeout(slot2Timers.get(id));
+  slot2Timers.set(
+    id,
+    window.setTimeout(async () => {
+      slot2Timers.delete(id);
+      try {
+        await fetchSlot2(id);
+        await refreshPartyAndSession();
+        if (currentTab === "roster" || currentTab === "tables") render();
+        syncPopout();
+      } catch (err) {
+        console.error("[VoidBorn/main] Refreshing a player's slot 2 failed (non-fatal):", err);
+      }
+    }, 400)
+  );
 }
 
 async function initEmbedded() {
@@ -800,14 +883,13 @@ async function initEmbedded() {
     role = await obr.getRole();
     playerName = await obr.getPlayerName();
     playerId = await obr.getPlayerId();
-    if (role === "GM") {
-      gmSlot = await obr.loadGmActiveSlot(playerId);
-    }
-    console.log("[VoidBorn/main] onReady fired. role =", role, "playerName =", playerName, "playerId =", playerId, "gmSlot =", gmSlot);
+    activeSlot = role === "GM" ? await obr.loadGmActiveSlot(playerId) : await obr.loadPlayerActiveSlot(playerId);
+    console.log("[VoidBorn/main] onReady fired. role =", role, "playerName =", playerName, "playerId =", playerId, "activeSlot =", activeSlot);
 
     const storageId = sheetStorageId();
-    sheet = await loadAndReconcileSheet(storageId, role !== "GM");
-    if (role === "GM") gmSlotNames[gmSlot - 1] = sheet.name;
+    // Only a player's slot 1 can have a pre-room-metadata legacy sheet.
+    sheet = await loadAndReconcileSheet(storageId, role !== "GM" && activeSlot === 1);
+    slotNames[activeSlot - 1] = sheet.name;
 
     try {
       log = await obr.loadLog();
@@ -818,17 +900,20 @@ async function initEmbedded() {
     tokenPool = await obr.loadTokenPool();
     adoptSessionSnapshot(await obr.loadSessionSnapshot());
     if (role === "GM") {
-      partyMembers = await obr.getPartySheets();
-      sessionPlayers = await obr.getSessionPlayers();
+      const slotUsers = await obr.loadPlayersUsingSlots();
+      await Promise.all(
+        slotUsers.map((id) =>
+          fetchSlot2(id).catch((err) => console.error("[VoidBorn/main] Loading a player's slot 2 failed (non-fatal):", err))
+        )
+      );
+      await refreshPartyAndSession();
     }
 
     render();
 
     subscribeSheetChange(storageId);
 
-    if (role === "GM") {
-      prefetchGmSlotNames();
-    }
+    prefetchSlotNames();
 
     // New rolls (from anyone, including this window) and Clear Log arrive
     // on the roll channel; the notification itself is the background page's job.
@@ -855,22 +940,31 @@ async function initEmbedded() {
     });
 
     if (role === "GM") {
-      obr.onPartyChange(async (members) => {
-        partyMembers = members;
-        sessionPlayers = await obr.getSessionPlayers();
+      obr.onPartyChange(async () => {
+        await refreshPartyAndSession();
         if (currentTab === "roster" || currentTab === "tables") render();
         syncPopout();
       });
       // Sheets now live in room metadata rather than embedded in the player
       // object, so party.onChange alone won't fire when someone edits their
-      // sheet - refresh the roster on any room metadata change too.
+      // sheet - refresh the roster on any room metadata change too. That
+      // includes a player switching slots, and a player using slot 2 for
+      // the first time (fetch that sheet).
       obr.onRoomMetadataChange(async () => {
-        partyMembers = await obr.getPartySheets();
-        const players = await obr.getSessionPlayers();
-        const playersChanged = JSON.stringify(players) !== JSON.stringify(sessionPlayers);
-        sessionPlayers = players;
+        for (const id of await obr.loadPlayersUsingSlots()) {
+          if (!slot2Sheets.has(id)) {
+            slot2Sheets.set(id, null);
+            scheduleSlot2Refresh(id);
+          }
+        }
+        const playersChanged = await refreshPartyAndSession();
         if (currentTab === "roster" || (currentTab === "tables" && playersChanged)) render();
         syncPopout();
+      });
+      // A player saved their slot 2 sheet.
+      obr.onSheetSaved((storageId) => {
+        const parsed = obr.parsePlayerSlotId(storageId);
+        if (parsed && parsed.slot === 2) scheduleSlot2Refresh(parsed.playerId);
       });
     }
 
@@ -912,8 +1006,8 @@ async function initEmbedded() {
         handleBurnToken(msg.index, msg.type === "chaos" ? "chaos" : "luck");
       } else if (msg.kind === "grant-token" && role === "GM") {
         handleGrantToken();
-      } else if (msg.kind === "switch-gm-slot" && role === "GM") {
-        switchGmSlot(msg.slot);
+      } else if (msg.kind === "switch-slot") {
+        switchSlot(msg.slot);
       } else if (msg.kind === "session-flip") {
         handleFlipDisease();
       } else if (role === "GM" && msg.kind === "session-begin") {
@@ -986,7 +1080,7 @@ function initPopout() {
     // on every save, so every echo of the pop-out's own edit used to look
     // like a change and rebuild the Sheet tab mid-typing, losing focus.
     const sheetChanged = sheetContent(sheet) !== sheetContent(msg.sheet);
-    const slotChanged = gmSlot !== (msg.gmSlot ?? 1);
+    const slotChanged = activeSlot !== (msg.activeSlot ?? 1);
     const isFirstState = !hasReceivedInitialState;
     hasReceivedInitialState = true;
     // While a field on the Sheet tab has focus, what's on screen is newer
@@ -1004,8 +1098,9 @@ function initPopout() {
     tokenPool = msg.tokenPool ?? defaultTokenPool();
     updateSpendableTokens(tokenPool.tokens.filter((t) => t === (msg.role === "PLAYER" ? "luck" : "chaos")).length);
     partyMembers = msg.partyMembers ?? [];
-    gmSlot = msg.gmSlot ?? 1;
-    gmSlotNames = msg.gmSlotNames ?? gmSlotNames;
+    activeSlot = msg.activeSlot ?? 1;
+    slotNames = msg.slotNames ?? slotNames;
+    refreshSlotCaptions();
     sessionPlayers = msg.sessionPlayers ?? [];
     const sessionChanged = adoptSessionSnapshot({
       session: msg.session ?? defaultSessionState(),

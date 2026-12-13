@@ -928,6 +928,32 @@ textarea {
   margin-left: 0.35rem;
 }
 
+/* v1.5: a player with two characters gets one Roster row per slot. */
+.roster-player-group {
+  border-left: 3px solid #000000;
+  margin-bottom: 0.4rem;
+}
+
+.roster-player-group .roster-member {
+  margin-bottom: 0;
+}
+
+.roster-slot-tag {
+  font-family: var(--font-heading);
+  font-size: 0.7rem;
+  border: 1px solid #000000;
+  padding: 0 0.3rem;
+}
+
+.roster-playing {
+  font-family: var(--font-heading);
+  font-size: 0.6rem;
+  text-transform: uppercase;
+  color: #ffffff;
+  background: #000000;
+  padding: 0.05rem 0.35rem;
+}
+
 /* ---- Luck on rolls (F3) and follow-up table rolls (F4) ---- */
 
 .luck-check {

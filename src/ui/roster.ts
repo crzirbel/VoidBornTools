@@ -1,4 +1,5 @@
 import type { PartyMember } from "../obr";
+import { playerSlotStorageId } from "../obr";
 import type { CharacterSheet, DiseaseFlip, SessionState } from "../types";
 import { STAT_LABELS } from "../types";
 import { exportSheetJsonViaNewTab } from "../jsonio";
@@ -23,7 +24,7 @@ export function renderRoster(
   hint.className = "empty-state";
   hint.style.textAlign = "left";
   hint.style.padding = "0 0 0.5rem";
-  hint.textContent = "Live view of connected players' sheets. Read-only for now.";
+  hint.textContent = "Live view of connected players' sheets. Read-only for now. A player with two characters has a row for each; \"Playing\" marks the one they have open.";
   panel.appendChild(hint);
 
   if (members.length === 0) {
@@ -34,21 +35,32 @@ export function renderRoster(
   }
 
   for (const member of members) {
-    panel.appendChild(renderMemberRow(member, conditionNote(member, session, flips)));
+    // Slot 2 gets a row once it holds a character, or while it's open (even blank).
+    const usesSlot2 = !!member.slot2 || member.activeSlot === 2;
+    if (!usesSlot2) {
+      panel.appendChild(renderSheetRow(member, member.sheet, 0, conditionNote(1, member, session, flips)));
+      continue;
+    }
+    const group = document.createElement("div");
+    group.className = "roster-player-group";
+    group.appendChild(renderSheetRow(member, member.sheet, 1, conditionNote(1, member, session, flips)));
+    group.appendChild(renderSheetRow(member, member.slot2, 2, conditionNote(2, member, session, flips)));
+    panel.appendChild(group);
   }
 
   container.appendChild(panel);
 }
 
-/** "Skull Rash -1 INT" for a member who caught this session's disease and isn't cured. */
-function conditionNote(member: PartyMember, session: SessionState, flips: Record<string, DiseaseFlip>): string {
+/** "Skull Rash -1 INT" for a character who caught this session's disease and isn't cured. */
+function conditionNote(slot: number, member: PartyMember, session: SessionState, flips: Record<string, DiseaseFlip>): string {
   const active = session.active;
-  const flip = flips[member.id];
+  const flip = flips[playerSlotStorageId(member.id, slot)];
   if (!active || !flip?.diseased || flip.cured) return "";
   return `${active.outbreak.name} -1 ${STAT_LABELS[active.outbreak.stat]}`;
 }
 
-function renderMemberRow(member: PartyMember, condition: string): HTMLElement {
+/** One expandable row for one of a player's sheets. `slot` 0 = the player only uses slot 1 (no slot tags shown). */
+function renderSheetRow(member: PartyMember, sheet: CharacterSheet | null, slot: number, condition: string): HTMLElement {
   const wrap = document.createElement("div");
   wrap.className = "roster-member";
 
@@ -60,10 +72,26 @@ function renderMemberRow(member: PartyMember, condition: string): HTMLElement {
   swatch.style.background = member.color || "#888888";
   header.appendChild(swatch);
 
+  if (slot > 0) {
+    const slotTag = document.createElement("span");
+    slotTag.className = "roster-slot-tag";
+    slotTag.textContent = String(slot);
+    slotTag.title = `Slot ${slot}`;
+    header.appendChild(slotTag);
+  }
+
   const label = document.createElement("span");
   label.className = "roster-member-label";
-  label.textContent = member.sheet?.name ? `${member.name} — ${member.sheet.name}` : member.name;
+  label.textContent = sheet?.name ? `${member.name} — ${sheet.name}` : member.name;
   header.appendChild(label);
+
+  if (slot > 0 && member.activeSlot === slot) {
+    const playing = document.createElement("span");
+    playing.className = "roster-playing";
+    playing.textContent = "Playing";
+    playing.title = "The player has this slot open";
+    header.appendChild(playing);
+  }
 
   if (condition) {
     const note = document.createElement("span");
@@ -95,8 +123,8 @@ function renderMemberRow(member: PartyMember, condition: string): HTMLElement {
     chevron.textContent = isOpen ? "▸" : "▾";
     if (!isOpen) {
       detail.innerHTML = "";
-      detail.appendChild(renderSheetSummary(member.sheet));
-      if (member.sheet) {
+      detail.appendChild(renderSheetSummary(sheet));
+      if (sheet) {
         const exportBtn = document.createElement("button");
         exportBtn.className = "btn secondary small";
         exportBtn.style.marginTop = "0.5rem";
@@ -105,7 +133,7 @@ function renderMemberRow(member: PartyMember, condition: string): HTMLElement {
         exportBtn.addEventListener("click", (e) => {
           e.stopPropagation();
           try {
-            exportSheetJsonViaNewTab(member.sheet!);
+            exportSheetJsonViaNewTab(sheet);
           } catch (err) {
             alert(String(err));
           }

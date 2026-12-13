@@ -138,8 +138,9 @@ async function handleFeedback(request: Request, env: any): Promise<Response> {
 
 // ---- Arbitrator slot sheets (D1) ------------------------------------------
 //
-// The Arbitrator's 4 NPC/enemy sheet slots live here instead of in Owlbear
-// room metadata, whose ~16kB shared cap they were filling (issues #13, #14).
+// The Arbitrator's 4 NPC/enemy sheet slots, and each player's slot 2 sheet
+// (v1.5), live here instead of in Owlbear room metadata, whose ~16kB shared
+// cap the slots were filling (issues #13, #14).
 // One row per (Owlbear room id, slot storage id). Requires the D1 binding
 // "DB" in wrangler.jsonc. The table is created on first use, so there is no
 // separate migration step.
@@ -153,9 +154,10 @@ async function handleFeedback(request: Request, env: any): Promise<Response> {
 // a too-strict pattern would lock the Arbitrator out of their slots. Values
 // only ever reach D1 as bound parameters, never interpolated into SQL.
 const ROOM_ID_RE = /^\S{1,200}$/;
-// Only Arbitrator slot ids (see obr.gmSlotStorageId) are accepted, so this
-// endpoint can't be used as general-purpose storage.
-const SLOT_ID_RE = /^\S{1,200}::gmSlot[1-4]$/;
+// Only slot ids are accepted - the Arbitrator's 4 slots (obr.gmSlotStorageId)
+// and each player's slot 2 (obr.playerSlotStorageId) - so this endpoint
+// can't be used as general-purpose storage.
+const SLOT_ID_RE = /^\S{1,200}::(gmSlot[1-4]|slot2)$/;
 const MAX_SHEET_BYTES = 64 * 1024;
 
 let tableReady = false;

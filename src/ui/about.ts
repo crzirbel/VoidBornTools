@@ -5,6 +5,14 @@ type ChangelogEntry = {
 
 const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "v1.5",
+    notes: [
+      "Every player has a second sheet slot for a second character. Switch with the 1 and 2 buttons above your sheet",
+      "Disease flips are per character: each of your characters flips on its own",
+      "The Arbitrator's Roster shows both characters and marks the one being played",
+    ],
+  },
+  {
     version: "v1.4",
     notes: [
       "Every player now gets a notification for every roll, even with the extension closed",
@@ -102,7 +110,7 @@ export function renderAbout(container: HTMLElement) {
   const sections: { heading: string; body: string }[] = [
     {
       heading: "Sheet",
-      body: "Your character. Click an attribute box or a weapon's Roll button to roll a D10. A 1 is a Critical Hit and a 0 is a Critical Fail. Edit unlocks the fields; Lock keeps them safe while you roll.",
+      body: "Your character. The 1 and 2 buttons at the top switch between your two characters. Click an attribute box or a weapon's Roll button to roll a D10. A 1 is a Critical Hit and a 0 is a Critical Fail. Edit unlocks the fields; Lock keeps them safe while you roll.",
     },
     {
       heading: "Tables",
@@ -110,7 +118,7 @@ export function renderAbout(container: HTMLElement) {
     },
     {
       heading: "Sessions",
-      body: "The Arbitrator presses Begin Session on the Tables tab to roll the outbreak and the weather. Each player then flips on their Sheet tab. Heads means -1 to the listed stat until the session ends or they're cured.",
+      body: "The Arbitrator presses Begin Session on the Tables tab to roll the outbreak and the weather. Each character then flips on its Sheet tab (a player with two characters flips once for each). Heads means -1 to the listed stat for that character until the session ends or they're cured.",
     },
     {
       heading: "Log",

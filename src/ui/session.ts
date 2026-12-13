@@ -52,7 +52,7 @@ function sessionHeadline(session: SessionState): string {
 
 export interface SessionCardProps {
   session: SessionState;
-  /** This player's flip for the current session, if made. */
+  /** The flip for the character on screen (this slot) this session, if made. */
   flip: DiseaseFlip | undefined;
   onFlip: () => void;
 }
@@ -148,17 +148,20 @@ export function buildSessionPanel(props: SessionPanelProps): HTMLElement {
   results.appendChild(weatherLine);
   panel.appendChild(results);
 
-  // Players and their flips.
+  // Characters and their flips: one row per character, so a player with a
+  // slot 2 character has two rows. Characters not playing this session can
+  // simply be left unflipped.
   const list = div("session-players");
   if (players.length === 0) list.appendChild(div("empty-state", "No players have joined yet."));
   for (const p of players) {
     const row = div("session-player");
     const name = div("session-player-name", p.characterName || p.playerName || "Unnamed");
-    if (p.characterName && p.playerName) name.title = p.playerName;
-    if (!p.connected) name.appendChild(document.createElement("span")).textContent = " (away)";
+    name.title = [p.playerName, `slot ${p.slot}`].filter(Boolean).join(", ");
+    const tags = [p.slot > 1 ? `slot ${p.slot}` : "", p.connected ? "" : "away"].filter(Boolean);
+    if (tags.length) name.appendChild(document.createElement("span")).textContent = ` (${tags.join(", ")})`;
     row.appendChild(name);
 
-    const flip = flips[p.playerId];
+    const flip = flips[p.characterId];
     const status = div("session-player-status");
     const actions = div("session-player-actions");
     if (!flip) {
@@ -168,7 +171,7 @@ export function buildSessionPanel(props: SessionPanelProps): HTMLElement {
         flipBtn.disabled = true;
         props.onFlipFor(p);
       });
-      flipBtn.title = "Flip for this player (e.g. if they're away)";
+      flipBtn.title = "Flip for this character (e.g. if the player is away)";
       actions.appendChild(flipBtn);
     } else if (flip.diseased && !flip.cured) {
       status.textContent = `Diseased (-1 ${STAT_LABELS[active.outbreak.stat]})`;

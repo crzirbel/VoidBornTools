@@ -4,12 +4,18 @@ A character sheet, dice roller and set of roll tables for the **Void Born**
 (Departmento Colonia) tabletop RPG, built as an
 [Owlbear Rodeo](https://www.owlbear.rodeo/) extension.
 
-Current version: **v1.4.1**
+Current version: **v1.5**
 
 ## Version history
 
 The About tab lists feature releases only. This list has every release.
 
+- **v1.5**: Every player gets a second sheet slot (buttons 1 and 2 above the
+  Sheet tab) for a second character. Slot 2 is stored in D1 like the
+  Arbitrator's slots, so it doesn't use room space. Disease flips are per
+  character: each slot flips on its own, and the Session panel lists every
+  character. The Roster shows both of a player's characters and marks the
+  one they're playing.
 - **v1.4.1**: "Spend Luck (+1 die)" for attribute tests now sits below the
   stat boxes, so the stats fill the whole row. Corruption "Ill Fortuned" and
   "Warp Patron" now use Luck token wording instead of Luck Coins.
@@ -75,18 +81,24 @@ The About tab lists feature releases only. This list has every release.
   Hallucinations, Perils of the Warp and Corruption tables, the Charge
   calculator, the Luck & Chaos token pool (8 shared tokens, with Burn and
   Grant) and a Dice Roller (d2 to d100).
+- **Sheet slots**: each player has 2 slots (a second character), the
+  Arbitrator 4 (NPCs). Buttons above the Sheet tab switch between them; the
+  open slot is remembered (`…/activeSlot/<playerId>`, `…/gmActiveSlot/<id>`).
 - **Sessions**: the Arbitrator's Session panel rolls Recent Outbreak (D100)
-  and Weather (D10 for the season) from page 10 of the rulebook. Each player
-  flips a coin; heads gives -1 to one stat for the session. The sheet itself
-  never changes: the session (`…/session`) and each flip
-  (`…/disease/<playerId>`) live in room metadata and every client applies
+  and Weather (D10 for the season) from page 10 of the rulebook. Each
+  character flips a coin (a player with two characters flips once per slot);
+  heads gives -1 to one stat for that character for the session. The sheet
+  itself never changes: the session (`…/session`) and each flip
+  (`…/disease/<sheet storage id>`: the player id for slot 1,
+  `<playerId>::slot2` for slot 2) live in room metadata and every client applies
   them as a temporary modifier (`setConditionModifiers` in `combat.ts`).
   The Arbitrator's NPC slots never catch it.
 - **Log tab**: every roll in the room, newest last. The Arbitrator can clear
   it.
 - **Notifications**: `background.html` loads for every player while the
   extension is enabled and shows each roll as an Owlbear notification.
-- **Roster tab** (Arbitrator only): a read-only view of the party.
+- **Roster tab** (Arbitrator only): a read-only view of the party. A player
+  with two characters gets a row for each, and "Playing" marks the open one.
 - **Catalogs**: "Add From Catalog" for weapons, wargear and abilities.
   Weapons and wargear show their price. Add is free; Buy also takes the gold,
   and is disabled if you can't afford it. Some abilities (Scalpel, Wary,
@@ -105,11 +117,14 @@ The About tab lists feature releases only. This list has every release.
 
 ### Where data lives
 
-Player sheets, the Luck & Chaos pool and the session record are in room
-metadata, which has a 16kB cap for everything combined. Sheets are stored
-compactly (`sheetCodec.ts`) to fit. The Arbitrator's four slots
-(`/api/gm-sheet`) and the Log (`/api/log`) are in a Cloudflare D1 database
-behind the Worker, keyed by room, so they don't count toward the cap.
+Player sheets (slot 1), the Luck & Chaos pool and the session record are in
+room metadata, which has a 16kB cap for everything combined. Sheets are
+stored compactly (`sheetCodec.ts`) to fit. The Arbitrator's four slots and
+each player's slot 2 (`/api/gm-sheet`), and the Log (`/api/log`), are in a
+Cloudflare D1 database behind the Worker, keyed by room, so they don't count
+toward the cap. Slot 2 has no room-metadata change event, so after each save
+the player's popover broadcasts the sheet id (`…/sheet-saved`) and the
+Arbitrator's Roster fetches it.
 `obr.ts` still checks the old player-metadata and room-log locations once and
 moves anything it finds.
 
@@ -159,7 +174,7 @@ Config lives in `wrangler.jsonc` at the project root:
 }
 ```
 
-The D1 database (Arbitrator slots and the Log) is created once with
+The D1 database (slot sheets and the Log) is created once with
 `npx wrangler d1 create voidborn`; paste the id it prints into
 `wrangler.jsonc`. The Worker creates its tables on first use.
 
@@ -205,7 +220,7 @@ src/
   feedback.ts              # Standalone feedback form -> GitHub Issues
   api-worker.ts             # Cloudflare Worker: feedback-to-GitHub-Issues API,
                              # Arbitrator slot sheets and the roll Log (D1)
-  gmStore.ts                 # Client for the Worker's Arbitrator slot-sheet API
+  gmStore.ts                 # Client for the Worker's slot-sheet API (Arbitrator slots, player slot 2)
   sheetCodec.ts              # Compact sheet encoding for room metadata
   types.ts                  # CharacterSheet / RollLogEntry / TokenPool types
   dice.ts                    # Dice rolling + table lookup + log-entry builders
