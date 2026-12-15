@@ -6,7 +6,7 @@ import {
   emptyWargearEntry,
   emptyInventoryEntry,
 } from "./types";
-import { ABILITY_CATALOG } from "./data/abilities";
+import { ABILITY_CATALOG, LEGACY_ABILITY_NAMES } from "./data/abilities";
 import { WARGEAR_CATALOG } from "./data/wargear";
 
 /**
@@ -27,6 +27,11 @@ import { WARGEAR_CATALOG } from "./data/wargear";
  */
 
 const abilityDescByName = new Map(ABILITY_CATALOG.map((a) => [a.name, a.description]));
+// Old names of renamed abilities still find their catalog text (see LEGACY_ABILITY_NAMES).
+for (const [oldName, newName] of Object.entries(LEGACY_ABILITY_NAMES)) {
+  const desc = abilityDescByName.get(newName);
+  if (desc !== undefined) abilityDescByName.set(oldName, desc);
+}
 const wargearDescByName = new Map(WARGEAR_CATALOG.map((w) => [w.name, w.description]));
 
 type Json = Record<string, unknown>;

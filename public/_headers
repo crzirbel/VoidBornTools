@@ -1,10 +1,12 @@
 /*
   Access-Control-Allow-Origin: *
 
-# The rules and store pages are public but unlisted: tell search engines not
+# The create, rules and store pages are public but unlisted: tell search engines not
 # to index them. (Deliberately no robots.txt "Disallow" - that would stop
 # crawlers from fetching the pages and ever seeing this noindex.)
 /rules*
   X-Robots-Tag: noindex, nofollow
 /store*
+  X-Robots-Tag: noindex, nofollow
+/create*
   X-Robots-Tag: noindex, nofollow

@@ -5,6 +5,13 @@ type ChangelogEntry = {
 
 const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "v1.6",
+    notes: [
+      "New Character Creation page on void-born.com: the rulebook's character creation, with a Roll button on every table",
+      "Roll a full colonist there and download it as a file to import on your Sheet tab, or open it in the Editor first",
+    ],
+  },
+  {
     version: "v1.5",
     notes: [
       "Every player has a second sheet slot for a second character. Switch with the 1 and 2 buttons above your sheet",
@@ -182,17 +189,18 @@ export function renderAbout(container: HTMLElement) {
   const refPanel = document.createElement("div");
   refPanel.className = "panel";
   const refTitle = document.createElement("h2");
-  refTitle.textContent = "Rules & Store";
+  refTitle.textContent = "Character Creation, Rules & Store";
   refPanel.appendChild(refTitle);
   const refHint = document.createElement("div");
   refHint.className = "empty-state";
   refHint.style.padding = "0 0 0.5rem";
   refHint.style.textAlign = "left";
-  refHint.textContent = "The rulebook's rules, tables and Buy Gear lists, searchable, in a new tab.";
+  refHint.textContent = "The rulebook's character creation, rules, tables and Buy Gear lists, searchable, in a new tab. Character Creation can roll a whole colonist and save it as a file to import.";
   refPanel.appendChild(refHint);
   const refRow = document.createElement("div");
   refRow.className = "dice-action-row";
   for (const [label, path] of [
+    ["Character Creation", "create"],
     ["Open Rules", "rules"],
     ["Open Store", "store"],
   ] as const) {

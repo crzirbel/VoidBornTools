@@ -17,6 +17,7 @@ export default defineConfig({
         rules: resolve(import.meta.dirname, "rules.html"),
         background: resolve(import.meta.dirname, "background.html"),
         store: resolve(import.meta.dirname, "store.html"),
+        create: resolve(import.meta.dirname, "create.html"),
       },
     },
   },

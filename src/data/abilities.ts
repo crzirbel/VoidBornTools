@@ -49,7 +49,7 @@ export const ABILITY_CATALOG: AbilityCatalogEntry[] = [
   { name: "Climber", role: "Hunter", roll: 2, description: "Can move up and down walls as if they were flat ground", effects: emptyAbilityEffects() },
   { name: "Eagle Eye", role: "Hunter", roll: 3, description: "+6\" to range of your ranged weapons", effects: emptyAbilityEffects() },
   { name: "Tracker", role: "Hunter", roll: 4, description: "You have an uncanny ability to find your prey in the wild.", effects: emptyAbilityEffects() },
-  { name: "Sausage Make", role: "Hunter", roll: 5, description: "You can make food out of your kills. +2 TGH for 30 minutes", effects: emptyAbilityEffects() },
+  { name: "Sausage Maker", role: "Hunter", roll: 5, description: "You can make food out of your kills. +2 TGH for 30 minutes", effects: emptyAbilityEffects() },
   { name: "Predict Weather", role: "Hunter", roll: 6, description: "Can re-roll on the Weather table each game", effects: emptyAbilityEffects() },
   { name: "Catfall", role: "Hunter", roll: 7, description: "Do not take damage on a fall, regardless of the height.", effects: emptyAbilityEffects() },
   { name: "Old Foe", role: "Hunter", roll: 8, description: "Gain Hatred against an enemy type of your choice (or roll)", effects: emptyAbilityEffects() },
@@ -70,7 +70,7 @@ export const ABILITY_CATALOG: AbilityCatalogEntry[] = [
   { name: "Smooth Talker", role: "Orator", roll: 3, description: "You have a way with words. Can convince people of things.", effects: emptyAbilityEffects() },
   { name: "Rabble Rouser", role: "Orator", roll: 4, description: "Test PRS. If passed, large groups are swayed to riot.", effects: emptyAbilityEffects() },
   { name: "Calm Down", role: "Orator", roll: 5, description: "Test PRS. If passed, enemies within 12” can’t attack you.", effects: emptyAbilityEffects() },
-  { name: "Pulpit Smah", role: "Orator", roll: 6, description: "Test PRS. If passed, you cause Fear for the next 2 turns.", effects: emptyAbilityEffects() },
+  { name: "Pulpit Smash", role: "Orator", roll: 6, description: "Test PRS. If passed, you cause Fear for the next 2 turns.", effects: emptyAbilityEffects() },
   { name: "Terror", role: "Orator", roll: 7, description: "Force enemy to take a Morale test. If failed, they flea the fight.", effects: emptyAbilityEffects() },
   { name: "Peace", role: "Orator", roll: 8, description: "Test PRS. If passed, immediately end hostility against your crew.", effects: emptyAbilityEffects() },
   { name: "Bring em Down", role: "Orator", roll: 9, description: "Allies within 6” can re-roll DMG rolls", effects: emptyAbilityEffects() },
@@ -98,12 +98,12 @@ export const ABILITY_CATALOG: AbilityCatalogEntry[] = [
   { name: "Hold!", role: "Warrior", roll: 1, description: "If you do not move this turn, automatic HIT.", effects: emptyAbilityEffects() },
   { name: "Blaster", role: "Warrior", roll: 2, description: "When shooting a target within 6\", automatic HIT.", effects: emptyAbilityEffects() },
   { name: "Dual Shot", role: "Warrior", roll: 3, description: "Can shoot two pistols at once", effects: emptyAbilityEffects() },
-  { name: "Hulk", role: "Warrior", roll: 4, description: "Can carry a Heavy weapon with one hand. You can  move and shoot.", effects: emptyAbilityEffects() },
+  { name: "Hulk", role: "Warrior", roll: 4, description: "Can carry a Heavy weapon with one hand. You can move and shoot.", effects: emptyAbilityEffects() },
   { name: "Berserk", role: "Warrior", roll: 5, description: "Attack with 2 melee weapons at once", effects: emptyAbilityEffects() },
   { name: "Terror", role: "Warrior", roll: 6, description: "Gain the Fear ability in combat (see Presence section of rules).", effects: emptyAbilityEffects() },
   { name: "Riposte", role: "Warrior", roll: 7, description: "If you successfully Parry, you can take a free Fight action.", effects: emptyAbilityEffects() },
   { name: "Mighty", role: "Warrior", roll: 8, description: "Can wield two-handed melee weapons with one hand.", effects: emptyAbilityEffects() },
-  { name: "Savage", role: "Warrior", roll: 9, description: "If  enemy is wounded in combat, can make another Charge action.", effects: emptyAbilityEffects() },
+  { name: "Savage", role: "Warrior", roll: 9, description: "If enemy is wounded in combat, can make another Charge action.", effects: emptyAbilityEffects() },
   { name: "Pious", role: "Zealot", roll: 0, description: "Automatically HIT when attacking a Daemon or Heretic", effects: emptyAbilityEffects() },
   { name: "Steady", role: "Zealot", roll: 1, description: "Automatically pass Morale Tests made for yourself.", effects: emptyAbilityEffects() },
   { name: "Preach", role: "Zealot", roll: 2, description: "Test PRS. If passed, enemies w/in 6” can’t attack for 2 turns.", effects: emptyAbilityEffects() },
@@ -115,6 +115,16 @@ export const ABILITY_CATALOG: AbilityCatalogEntry[] = [
   { name: "Blast Away", role: "Zealot", roll: 8, description: "You gain +1D10 to your ranged weapons ATK.", effects: { ...emptyAbilityEffects(), rangedAtkBonus: 1 } },
   { name: "Devout", role: "Zealot", roll: 9, description: "Cannot be corrupted by the Warp or its inhabitants", effects: emptyAbilityEffects() },
 ];
+
+/**
+ * Abilities renamed to match the rulebook (v1.6). Sheets saved before then
+ * still carry the old name; the codec maps them so an unedited description
+ * still comes back from the catalog.
+ */
+export const LEGACY_ABILITY_NAMES: Record<string, string> = {
+  "Pulpit Smah": "Pulpit Smash",
+  "Sausage Make": "Sausage Maker",
+};
 
 export function abilityFromCatalog(entry: AbilityCatalogEntry): AbilityEntry {
   return {

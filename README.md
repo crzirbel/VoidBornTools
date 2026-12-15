@@ -4,12 +4,17 @@ A character sheet, dice roller and set of roll tables for the **Void Born**
 (Departmento Colonia) tabletop RPG, built as an
 [Owlbear Rodeo](https://www.owlbear.rodeo/) extension.
 
-Current version: **v1.5**
+Current version: **v1.6**
 
 ## Version history
 
 The About tab lists feature releases only. This list has every release.
 
+- **v1.6**: New Character Creation page (`/create`): rulebook pages 4 to 10,
+  word for word, with a Roll button on every table. "Roll a full colonist"
+  rolls every table and saves a sheet file to import on the Sheet tab, or
+  opens it in the Editor. Two ability names now match the rulebook (Pulpit
+  Smash, Sausage Maker); sheets saved with the old names keep their text.
 - **v1.5**: Every player gets a second sheet slot (buttons 1 and 2 above the
   Sheet tab) for a second character. Slot 2 is stored in D1 like the
   Arbitrator's slots, so it doesn't use room space. Disease flips are per
@@ -109,6 +114,14 @@ The About tab lists feature releases only. This list has every release.
 - **JPEG and JSON export, JSON import**: back up, share or move a sheet.
 - **Standalone editor** (`/editor.html`): edit an exported JSON sheet outside
   Owlbear.
+- **Character Creation page** (`/create`): the rulebook's pages 4 to 10, word
+  for word, with search and a Roll button on every table. The Recent Outbreak
+  and Weather tables stay on `/rules`. "Roll a full colonist" rolls Species,
+  Defining Trait, Background, Old Injury, Role and Ability, Name, Bonds and
+  Trinket, and builds a sheet (`src/colonist.ts`): Download JSON (import it on
+  the Sheet tab), or Open in Editor (handed to `/editor` through
+  localStorage, `src/editorHandoff.ts`). A Background in the +Ability column
+  is a Role name, and gives an Ability rolled on that Role's table.
 - **Rules and Store pages** (`/rules`, `/store`): the rulebook's pages 10 and
   12 to 19, word for word, with search. The PDF's Luck Coins box is replaced
   by the Luck & Chaos token rules. The Store can be sorted and filtered by
@@ -204,12 +217,13 @@ public/
   icons/                 # Luck/Chaos token artwork (Aquila, Chaos Star)
   fonts/                  # Self-hosted Special Elite (Apache 2.0) with its license
   _headers               # CORS headers for cross-origin manifest fetch;
-                         # noindex for /rules and /store
+                         # noindex for /create, /rules and /store
 wrangler.jsonc          # Cloudflare Workers static assets config
 index.html              # Popover entry point (loaded in the OBR iframe)
 background.html         # Background page entry point
 editor.html             # Standalone offline sheet editor entry point
 feedback.html           # Standalone feedback form entry point
+create.html             # /create character creation page entry point
 rules.html              # /rules reference page entry point
 store.html              # /store reference page entry point
 src/
@@ -217,6 +231,8 @@ src/
   background.ts          # Background page: roll notifications for everyone
   notify.ts              # Roll notification text
   editor.ts               # Standalone offline sheet editor
+  editorHandoff.ts        # Passes a rolled colonist from /create to the editor
+  colonist.ts             # Rolls a full colonist from the creation tables
   feedback.ts              # Standalone feedback form -> GitHub Issues
   api-worker.ts             # Cloudflare Worker: feedback-to-GitHub-Issues API,
                              # Arbitrator slot sheets and the roll Log (D1)
@@ -233,6 +249,7 @@ src/
     store.ts                # Buy Gear tables (rulebook pp. 12-15), verbatim; the
                              # single source for item stats and prices
     rules.ts                 # Rules text (pp. 10, 16-19), verbatim
+    creation.ts              # Character creation tables and text (pp. 4-10), verbatim
     town.ts                  # Recent Outbreak + Weather tables (p. 10), verbatim
     tables.ts               # Critical Hit/Fail, Injury, Vehicle Damage,
                              # Hallucinations, Perils of the Warp, Corruption tables
@@ -251,6 +268,7 @@ src/
     session.ts                          # Session card (players) + Session panel (Arbitrator)
   site/
     shared.ts             # Header, inline markup, local table roller for the pages
+    createPage.ts          # /create page (and the colonist roller UI)
     rulesPage.ts           # /rules page
     storePage.ts            # /store page
     site.css                 # Page layout (builds on style.css)
@@ -265,5 +283,8 @@ src/
 - The rulebook's Corruption table skips roll `10` (`00-09`, then `11-13`). The
   app counts it as Psychic Awakening (`src/data/tables.ts`). The /rules page
   prints `00-09` with a footnote.
+- Two Role abilities keep this group's wording on /create and in the app:
+  Haggler says Arbitrator (the rulebook says GM), and Machine Spirit says
+  "You may use" (the rulebook says "You make use").
 - The Injury Table prints Warp Tainted as `55-54`. The app and /rules use
   `54-55`.

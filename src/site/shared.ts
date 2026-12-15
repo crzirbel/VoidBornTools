@@ -1,4 +1,4 @@
-// Shared pieces of the two reference pages (/rules and /store). These are
+// Shared pieces of the reference pages (/create, /rules and /store). These are
 // plain web pages on void-born.com, outside Owlbear: nothing here imports the
 // Owlbear SDK, and rolls made on them stay on the page (they never reach the
 // shared Log).
@@ -9,7 +9,7 @@ import type { RollTable, TableEntry } from "../data/tables";
 import { lookup } from "../data/tables";
 import { rollD10, rollD100 } from "../dice";
 
-export type SitePage = "rules" | "store";
+export type SitePage = "create" | "rules" | "store";
 
 /** Element helper: el("p", "class", "text") */
 export function el<K extends keyof HTMLElementTagNameMap>(
@@ -52,7 +52,7 @@ export function inline(text: string): DocumentFragment {
   return frag;
 }
 
-/** Page header: site name, links to both pages, and an optional search box. */
+/** Page header: site name, links to the pages, and an optional search box. */
 export function siteHeader(active: SitePage, search?: HTMLInputElement): HTMLElement {
   const header = el("header", "site-header");
   const brand = el("a", "site-brand", "Void Born");
@@ -61,6 +61,7 @@ export function siteHeader(active: SitePage, search?: HTMLInputElement): HTMLEle
 
   const nav = el("nav", "site-nav");
   for (const [page, label] of [
+    ["create", "Create"],
     ["rules", "Rules"],
     ["store", "Store"],
   ] as const) {

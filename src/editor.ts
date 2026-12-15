@@ -5,8 +5,19 @@ import { renderSheet, cancelPendingSave } from "./ui/sheet";
 import { showResult } from "./ui/result";
 import { migrateSheet } from "./obr";
 import { downloadSheetJson, readFileAsText } from "./jsonio";
+import { takeEditorHandoff } from "./editorHandoff";
 
 let sheet: CharacterSheet | null = null;
+
+// A colonist rolled on the /create page and sent here with "Open in Editor".
+const handoff = takeEditorHandoff();
+if (handoff) {
+  try {
+    sheet = migrateSheet(JSON.parse(handoff));
+  } catch (err) {
+    console.error("[VoidBorn/editor] Couldn't read the colonist from the Character Creation page:", err);
+  }
+}
 let locked = false; // opens straight into edit mode, since that's the point of this page
 
 const app = document.getElementById("app")!;
